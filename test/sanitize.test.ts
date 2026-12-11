@@ -48,6 +48,12 @@ describe("sanitize", () => {
     expect(clean('<img data-src="/l.jpg" alt=""><img alt="なし">')).toBe('<img src="https://example.com/l.jpg" alt="">');
   });
 
+  test("alt のない画像には「説明はありません」と付け、alt=\"\"（飾り）はそのまま", () => {
+    expect(clean('<img src="/a.jpg"><img src="/b.jpg" alt="">')).toBe(
+      '<img src="https://example.com/a.jpg" alt="画像（説明はありません）" data-missing-alt=""><img src="https://example.com/b.jpg" alt="">',
+    );
+  });
+
   test("空になった要素は残さない", () => {
     expect(clean("<p> </p><p><span></span></p><p>a<br>b</p>")).toBe("<p>a<br>b</p>");
   });

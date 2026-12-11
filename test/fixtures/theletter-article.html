@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ゆるく読むための見本記事 | 見本ニュースレター</title>
+<meta name="author" content="見本 太郎">
+</head>
+<body>
+<!-- theLetter の記事ページと同じ構造の架空の記事（a11y 検査用。本文はすべて作文） -->
+<header><a href="/">見本ニュースレター</a></header>
+<main>
+  <h1 class="text-xl">ゆるく読むための見本記事</h1>
+  <div class="mt-2 text-gray-500">読み上げや文字の大きさを変えて読めるかを確かめるための、架空の記事です。</div>
+  <div class="web-post">
+    <div class="jsonld-non-paywall">
+      <div class="item"><p class="paragraph">これは一段落目です。<b>太字</b>や<a href="https://example.com/">リンク</a>も入っています。</p></div>
+      <div class="item"><img src="https://cdn.example.test/blue.svg" alt="青い四角形の図"></div>
+      <div class="item"><img src="https://cdn.example.test/red.svg"></div>
+      <div class="item"><div class="delimiter"><div class="text-center">***</div></div></div>
+      <div class="item item__header"><h2 class="text-2xl">見出しの例</h2></div>
+      <div class="item"><p class="paragraph">二段落目です。少し長い文を書いて、行の長さや行間を変えたときの見え方を確かめます。句点のあとに「かっこ」が続く場合も確かめます。」</p></div>
+      <div class="item"><ul><li>箇条書きの一つ目</li><li>二つ目<ul><li>入れ子の項目</li></ul></li></ul></div>
+      <div class="item"><blockquote><p>引用の段落です。</p></blockquote></div>
+      <div class="item"><table><tr><th scope="col">項目</th><th scope="col">値</th></tr><tr><td>文字の大きさ</td><td>20px</td></tr></table></div>
+      <div class="item"><p class="paragraph">English sentence inside a Japanese newsletter. It should still be readable.</p></div>
+    </div>
+  </div>
+</main>
+</body>
+</html>

@@ -3,3 +3,5 @@ dist/
 *.zip
 .DS_Store
 test-results/
+__pycache__/
+a11y-screenshots/

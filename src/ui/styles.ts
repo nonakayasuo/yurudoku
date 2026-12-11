@@ -29,20 +29,27 @@ export const STYLES = /* css */ `
 .yd[data-theme="contrast"] { ${themeVars(THEME_COLORS.contrast)} }
 
 .bar {
-  display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center;
   padding: .5rem 1rem; background: var(--bar); border-bottom: 1px solid var(--border);
   font: 14px/1.4 system-ui, -apple-system, "Hiragino Sans", sans-serif; letter-spacing: 0;
+  /* 拡大したときに設定が画面を占領しないよう、ツールバー自体をスクロールできるようにする */
+  max-height: 60vh; overflow-y: auto;
 }
-.group { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.row, .panel { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.panel { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--border); }
+.panel[hidden] { display: none; }
+.icon { display: inline-block; margin-right: .35em; }
+.icon::before { content: attr(data-icon); content: attr(data-icon) / ""; }
 .bar label { display: inline-flex; gap: .25rem; align-items: center; }
 .bar select, .bar button {
   font: inherit; color: var(--fg); background: var(--bg);
   border: 1px solid var(--border); border-radius: 6px; padding: .25rem .6rem; min-height: 36px; cursor: pointer;
 }
 .bar button.primary { font-weight: 700; min-width: 7.5em; }
-.bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.bar button[data-state="playing"], .bar button[aria-expanded="true"] { background: var(--fg); color: var(--bg); }
 .meta { color: var(--muted); margin-left: auto; }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+/* プログラムでフォーカスを置くだけの要素（操作する部品ではない）には枠を出さない */
+.yd:focus, .content h1:focus { outline: none; }
 
 .scroll { flex: 1; overflow: auto; scroll-behavior: smooth; }
 .content {
@@ -88,6 +95,14 @@ img.yd-active { outline: 4px solid var(--hl); outline-offset: 4px; }
 
 @media (prefers-reduced-motion: reduce) { .scroll { scroll-behavior: auto; } }
 @media (max-width: 640px) {
+  .bar { padding: .5rem; }
+  .bar button.primary { min-width: 0; }
   .meta { margin-left: 0; width: 100%; }
+}
+/* Windows のハイコントラスト（強制カラー）では OS の色に任せる */
+@media (forced-colors: active) {
+  ::highlight(yurudoku-current) { background-color: Highlight; color: HighlightText; }
+  .yd.no-highlight .yd-active { background-color: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .bar button[data-state="playing"], .bar button[aria-expanded="true"] { border-width: 3px; }
 }
 `;

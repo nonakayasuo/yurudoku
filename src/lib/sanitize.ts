@@ -29,6 +29,9 @@ const CONTAINERS = new Set(["DIV", "SECTION", "ARTICLE", "MAIN", "HEADER", "FOOT
  */
 const DECORATIVE = /^[\s*＊・･\-－ー―─━=＝~〜～◆◇■□●○▼▽△▲☆★♪_＿]{3,}$/u;
 
+/** 代替テキストのない画像に付ける説明 */
+export const MISSING_ALT = "画像（説明はありません）";
+
 export interface SanitizeOptions {
   /** 相対 URL を解決する基準 */
   baseUrl: string;
@@ -112,7 +115,14 @@ function appendClean(node: Node, parent: Node, ctx: Ctx): void {
   }
 
   if (tag === "IMG") {
-    if (copy.hasAttribute("src")) parent.appendChild(copy);
+    if (!copy.hasAttribute("src")) return;
+    // 代替テキストのない画像は、読み上げソフトがファイル名を読むのを避け、説明がないことを伝える（WCAG 1.1.1）。
+    // alt="" は書き手が「飾り」と決めたものなので、そのままにする
+    if (!el.hasAttribute("alt")) {
+      copy.setAttribute("alt", MISSING_ALT);
+      copy.setAttribute("data-missing-alt", "");
+    }
+    parent.appendChild(copy);
     return;
   }
 

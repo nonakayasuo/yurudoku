@@ -78,4 +78,9 @@ describe("extract", () => {
     expect(bodyHtml(ex.content)).toContain("これは十分に長い本文の段落です。");
     expect(bodyHtml(ex.content)).not.toContain("メニュー");
   });
+
+  test("記事と呼べない短いページは null", () => {
+    const { doc, loc } = page(`<body><nav><a href="/">トップ</a></nav><p>短い文。</p></body>`, "https://example.org/x");
+    expect(extract(doc, loc)).toBeNull();
+  });
 });

@@ -17,7 +17,7 @@ describe("collectItems", () => {
   });
 
   test("代替テキストのある画像は「画像：」として読み、ない画像は飛ばす", () => {
-    const r = root("<p>前。</p><img src='a' alt='猫の写真'><img src='b' alt=''><p>後。</p>");
+    const r = root("<p>前。</p><img src='a' alt='猫の写真'><img src='b' alt=''><img src='c' alt='画像（説明はありません）' data-missing-alt><p>後。</p>");
     expect(collectItems(r).map((i) => i.text)).toEqual(["前。", "画像：猫の写真", "後。"]);
   });
 

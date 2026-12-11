@@ -58,3 +58,5 @@ theLetter・Substack・note のようなプラットフォームでは、書き�
 - 権限は `activeTab`・`scripting`・`storage` だけ
 - 読書の記録は外に送らない。計測もしない
 - テーマの色は `test/contrast.test.ts` でコントラスト比を確かめる
+- 画面を変えたら `bun run a11y`（axe-core＋キーボード・拡大・文字間隔）を通す。目標は WCAG 2.2 AA
+- ゆる読の画面は body の中に置き、ほかの子要素を inert にする（body ごと inert にすると axe が色を計算できない）

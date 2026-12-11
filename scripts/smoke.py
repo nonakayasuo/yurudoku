@@ -33,7 +33,7 @@ PROBE = """
     hr: article ? article.querySelectorAll('hr').length : 0,
     chars: (article?.textContent ?? '').replace(/\\s/g, '').length,
     meta: root.querySelector('.meta')?.textContent ?? null,
-    bodyInert: document.body.inert,
+    othersInert: [...document.body.children].filter(e => e !== host).every(e => e.inert),
     head: (article?.textContent ?? '').replace(/\\s+/g, ' ').slice(0, 120),
   };
 }
@@ -67,7 +67,7 @@ def main() -> int:
             # もう一度流し込むと閉じる
             page.evaluate(script)
             page.wait_for_timeout(200)
-            closed = page.evaluate("() => !document.querySelector('yurudoku-reader') && !document.body.inert")
+            closed = page.evaluate("() => !document.querySelector('yurudoku-reader') && ![...document.body.children].some(e => e.inert)")
             ok = result.get("open") and result.get("blocks", 0) > 0 and closed and not errors
             failed += 0 if ok else 1
             print(json.dumps({"url": url, "ok": bool(ok), "closed": closed, "errors": errors, **result, "screenshot": str(shot)}, ensure_ascii=False, indent=2))

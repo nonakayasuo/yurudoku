@@ -79,7 +79,8 @@ export function collectItems(root: Element): ReadItem[] {
   for (const el of Array.from(root.querySelectorAll(`${LEAF},img`))) {
     if (el.tagName === "IMG") {
       const alt = el.getAttribute("alt")?.trim();
-      if (!alt) continue;
+      // 説明のない画像は読み上げでは飛ばす（毎回「説明はありません」と聞かされるのは煩わしい）
+      if (!alt || el.hasAttribute("data-missing-alt")) continue;
       const range = doc.createRange();
       range.selectNode(el);
       items.push({ text: `画像：${alt}`, range, block: el });

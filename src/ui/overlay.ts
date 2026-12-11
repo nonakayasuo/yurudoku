@@ -8,9 +8,13 @@ import { STYLES } from "./styles";
 
 const HIGHLIGHT = "yurudoku-current";
 
+/** 文字・声の設定を最初から開いておく画面の広さ（狭い画面では本文の場所を優先して閉じておく） */
+const PANEL_OPEN_MIN = { width: 720, height: 560 };
+
 /**
  * ページの上に重ねて出す「ゆる読モード」。
- * 元のページは inert にして、読み上げソフトやキーボード操作がこちらだけに向くようにする。
+ * body の中に置き、body のほかの子要素を inert にして、読み上げソフトやキーボード操作がこちらだけに向くようにする
+ * （body ごと inert にすると、axe などの検査ツールがこの画面の色のコントラストを計算できなくなる）。
  */
 export class ReaderOverlay {
   private host?: HTMLElement;
@@ -21,19 +25,23 @@ export class ReaderOverlay {
   private metaEl?: HTMLElement;
   private status?: HTMLElement;
   private playBtn?: HTMLButtonElement;
+  private playLabel?: HTMLElement;
   private items: ReadItem[] = [];
   private speaker?: Speaker;
   private settings!: Settings;
   private totalMinutes = 1;
   private activeBlock?: Element;
   private prevFocus: Element | null = null;
-  private prevBodyInert = false;
+  /** ゆる読が inert にした要素（閉じるときに戻す） */
+  private inerted: HTMLElement[] = [];
+  private observer?: MutationObserver;
   private prevOverflow = "";
   private saveTimer = 0;
   /** 閉じるときに外すイベントなど */
   private cleanups: (() => void)[] = [];
   private key = progressKey(location);
   private media = matchMedia("(prefers-color-scheme: dark)");
+  private contrastMedia = matchMedia("(prefers-contrast: more)");
 
   get isOpen(): boolean {
     return !!this.host;
@@ -51,7 +59,6 @@ export class ReaderOverlay {
     const extracted = extract(document, location);
 
     this.prevFocus = document.activeElement;
-    this.prevBodyInert = document.body.inert;
     this.prevOverflow = document.documentElement.style.overflow;
 
     const host = document.createElement("yurudoku-reader");
@@ -68,16 +75,32 @@ export class ReaderOverlay {
     this.shadow = shadow;
     this.dialog = dialog;
 
-    document.documentElement.append(host);
-    document.body.inert = true;
+    document.body.append(host);
+    this.makeOthersInert(host);
     document.documentElement.style.overflow = "hidden";
     document.addEventListener("keydown", this.onKeydown, true);
     this.media.addEventListener("change", this.applySettings);
+    this.contrastMedia.addEventListener("change", this.applySettings);
 
     if (extracted) this.renderArticle(extracted);
     else this.renderEmpty();
     this.applySettings();
-    dialog.focus();
+    // 読み上げソフトが記事のタイトルから読み始めるように、見出しにフォーカスを置く
+    (shadow.querySelector<HTMLElement>("article h1") ?? dialog).focus();
+  }
+
+  private makeOthersInert(host: HTMLElement): void {
+    const apply = (node: Node) => {
+      if (node === host || !(node instanceof HTMLElement) || node.inert) return;
+      node.inert = true;
+      this.inerted.push(node);
+    };
+    for (const child of Array.from(document.body.children)) apply(child);
+    // 開いている間にページが要素を足しても（React の再描画など）操作できないようにする
+    this.observer = new MutationObserver((records) => {
+      for (const r of records) for (const n of Array.from(r.addedNodes)) apply(n);
+    });
+    this.observer.observe(document.body, { childList: true });
   }
 
   close(): void {
@@ -88,9 +111,11 @@ export class ReaderOverlay {
     this.setHighlight(null);
     document.removeEventListener("keydown", this.onKeydown, true);
     this.media.removeEventListener("change", this.applySettings);
+    this.contrastMedia.removeEventListener("change", this.applySettings);
+    this.observer?.disconnect();
+    for (const node of this.inerted.splice(0)) node.inert = false;
     for (const fn of this.cleanups.splice(0)) fn();
     this.host.remove();
-    document.body.inert = this.prevBodyInert;
     document.documentElement.style.overflow = this.prevOverflow;
     this.host = this.shadow = this.dialog = this.scroller = this.article = undefined;
     this.speaker = undefined;
@@ -117,8 +142,9 @@ export class ReaderOverlay {
 
     const scroller = el("div", { class: "scroll" });
     const resume = el("div", { class: "resume", hidden: "" });
-    const article = el("article", { class: "content" });
-    article.append(el("h1", {}, ex.title));
+    // 記事の言語は元のページに合わせる（英語の Substack を英語として読ませるため。WCAG 3.1.2）
+    const article = el("article", { class: "content", lang: document.documentElement.lang || "ja" });
+    article.append(el("h1", { tabindex: "-1" }, ex.title));
     if (ex.lead) article.append(el("p", { class: "lead" }, ex.lead));
     if (ex.byline) article.append(el("p", { class: "byline" }, ex.byline));
     article.append(ex.content);
@@ -127,7 +153,7 @@ export class ReaderOverlay {
     const link = el("a", { href: location.href }, "元のページ");
     source.append(
       link,
-      "に表示されている内容だけを読んでいます。ゆる読を閉じるには Esc キー、またはツールバーの「閉じる」を押してください。",
+      "に表示されている内容だけを読んでいます。ゆる読を閉じるには Esc キー、または上の「閉じる」を押してください。",
     );
     article.append(source);
 
@@ -157,21 +183,26 @@ export class ReaderOverlay {
 
   private renderToolbar(): HTMLElement {
     const s = this.settings;
-    const bar = el("div", { class: "bar", role: "toolbar", "aria-label": "読みやすさの設定" });
+    const bar = el("div", { class: "bar", role: "group", "aria-label": "ゆる読の操作" });
+    const row = el("div", { class: "row" });
 
     const closeBtn = button("閉じる", () => this.close());
     closeBtn.setAttribute("aria-label", "ゆる読モードを閉じる（Esc）");
+    row.append(closeBtn);
+
+    const panel = el("div", { class: "panel", id: "yd-settings", role: "group", "aria-label": "文字・声の設定" });
 
     // 読み上げ
-    const speech = el("div", { class: "group", role: "group", "aria-label": "読み上げ" });
     if (ttsSupported()) {
-      this.playBtn = button("▶ 読み上げ", () => this.togglePlay());
+      this.playBtn = iconButton("▶", "読み上げ", () => this.togglePlay());
       this.playBtn.classList.add("primary");
-      this.playBtn.setAttribute("aria-pressed", "false");
-      const stopBtn = button("■ 止める", () => {
+      this.playLabel = this.playBtn.querySelector<HTMLElement>(".label")!;
+      const stopBtn = iconButton("■", "止める", () => {
         this.speaker?.stop();
         this.setHighlight(null);
       });
+      row.append(this.playBtn, stopBtn);
+
       const rate = select(
         "速さ",
         [0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.6, 1.8, 2].map((v) => [String(v), `${v}倍`]),
@@ -188,24 +219,23 @@ export class ReaderOverlay {
       fillVoices();
       speechSynthesis.addEventListener("voiceschanged", fillVoices);
       this.cleanups.push(() => speechSynthesis.removeEventListener("voiceschanged", fillVoices));
-      speech.append(this.playBtn, stopBtn, rate, voiceSel);
+      panel.append(rate, voiceSel);
     } else {
-      speech.append(el("span", {}, "このブラウザは読み上げに対応していません"));
+      row.append(el("span", {}, "このブラウザは読み上げに対応していません"));
     }
 
-    // 見た目
-    const look = el("div", { class: "group", role: "group", "aria-label": "文字と背景" });
-    look.append(
+    // 文字と背景
+    panel.append(
       select("文字", [14, 16, 18, 20, 22, 24, 28, 32].map((v) => [String(v), `${v}`]), String(s.fontSize), (v) =>
         this.update({ fontSize: Number(v) }),
       ),
       select("行間", [1.6, 1.8, 2, 2.2, 2.5].map((v) => [String(v), `${v}`]), String(s.lineHeight), (v) =>
         this.update({ lineHeight: Number(v) }),
       ),
-      select("字間", [[ "0", "なし" ], [ "0.05", "少し" ], [ "0.1", "広め" ], [ "0.15", "かなり" ]], String(s.letterSpacing), (v) =>
+      select("字間", [["0", "なし"], ["0.05", "少し"], ["0.1", "広め"], ["0.15", "かなり"]], String(s.letterSpacing), (v) =>
         this.update({ letterSpacing: Number(v) }),
       ),
-      select("行の長さ", [[ "24", "短い" ], [ "34", "ふつう" ], [ "44", "長い" ]], String(s.width), (v) =>
+      select("行の長さ", [["24", "短い"], ["34", "ふつう"], ["44", "長い"]], String(s.width), (v) =>
         this.update({ width: Number(v) }),
       ),
       select("書体", Object.entries(FONTS).map(([id, f]) => [id, f.label]), s.font, (v) => this.update({ font: v as FontId })),
@@ -214,8 +244,21 @@ export class ReaderOverlay {
       ),
     );
 
+    // 設定の開け閉め（狭い画面では本文の場所を空けるため最初は閉じる。WCAG 1.4.10）
+    const open = innerWidth >= PANEL_OPEN_MIN.width && innerHeight >= PANEL_OPEN_MIN.height;
+    const toggle = iconButton("⚙", "設定", () => {
+      const expanded = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      panel.hidden = !expanded;
+    });
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-controls", "yd-settings");
+    panel.hidden = !open;
+    row.append(toggle);
+
     this.metaEl = el("span", { class: "meta" });
-    bar.append(closeBtn, speech, look, this.metaEl);
+    row.append(this.metaEl);
+    bar.append(row, panel);
     return bar;
   }
 
@@ -256,7 +299,8 @@ export class ReaderOverlay {
     d.style.setProperty("--ls", `${s.letterSpacing}em`);
     d.style.setProperty("--w", `${s.width}em`);
     d.style.setProperty("--font", FONTS[s.font]?.stack ?? FONTS.ud.stack);
-    const theme = s.theme === "auto" ? (this.media.matches ? "dark" : "light") : s.theme;
+    const theme =
+      s.theme !== "auto" ? s.theme : this.contrastMedia.matches ? "contrast" : this.media.matches ? "dark" : "light";
     d.dataset.theme = theme;
   };
 
@@ -278,10 +322,12 @@ export class ReaderOverlay {
   };
 
   private onState = (state: SpeakerState): void => {
-    if (!this.playBtn) return;
+    if (!this.playBtn || !this.playLabel) return;
     const playing = state === "playing";
-    this.playBtn.textContent = playing ? "❚❚ 一時停止" : state === "paused" ? "▶ 続きを読む" : "▶ 読み上げ";
-    this.playBtn.setAttribute("aria-pressed", String(playing));
+    // 押すと何が起きるかをボタンの名前で示す（aria-pressed と名前の変化は併用しない）
+    this.playLabel.textContent = playing ? "一時停止" : state === "paused" ? "続きを読む" : "読み上げ";
+    this.playBtn.querySelector<HTMLElement>(".icon")!.dataset.icon = playing ? "❚❚" : "▶";
+    this.playBtn.dataset.state = state;
     if (this.status) {
       this.status.textContent = playing ? "読み上げ中" : state === "paused" ? "一時停止しました" : "読み上げを終えました";
     }
@@ -356,8 +402,31 @@ export class ReaderOverlay {
       e.preventDefault();
       e.stopPropagation();
       this.close();
+      return;
     }
+    if (e.key === "Tab") this.trapFocus(e);
   };
+
+  /** Tab・Shift+Tab でダイアログの外に出ないようにする（WCAG 2.4.3） */
+  private trapFocus(e: KeyboardEvent): void {
+    const root = this.shadow;
+    if (!root) return;
+    const focusable = Array.from(
+      root.querySelectorAll<HTMLElement>('button, select, a[href], [tabindex]:not([tabindex="-1"])'),
+    ).filter((n) => !n.closest("[hidden]") && n.getClientRects().length > 0);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) return;
+    const current = root.activeElement;
+    const inList = current instanceof HTMLElement && focusable.includes(current);
+    if (e.shiftKey && (current === first || !inList)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (current === last || !inList)) {
+      e.preventDefault();
+      (inList ? first : focusable.find((n) => isAfter(n, current)) ?? first).focus();
+    }
+  }
 }
 
 // ---- 小さな DOM ヘルパー ----
@@ -377,6 +446,20 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
   const b = el("button", { type: "button" }, label);
   b.addEventListener("click", onClick);
   return b;
+}
+
+/** 記号は読み上げソフトに読ませない（「黒い四角」などと読まれるため） */
+function iconButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
+  const b = el("button", { type: "button" });
+  // 記号は CSS で描く（DOM の文字にしないので、読み上げソフトにも色の検査にも本文として扱われない）
+  b.append(el("span", { class: "icon", "aria-hidden": "true", "data-icon": icon }), el("span", { class: "label" }, label));
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+/** a が b より後ろにあるか（b がなければ true） */
+function isAfter(a: Node, b: Element | null): boolean {
+  return !b || !!(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
 function option(value: string, label: string): HTMLOptionElement {
