@@ -9,6 +9,15 @@ export const YOUTUBE_STYLES = /* css */ `
 @media (max-width: 1000px) {
   :host { top: auto; left: 0; width: auto; height: 45vh; }
 }
+/* 全画面では上のバーがないので上まで使う */
+:host([data-fullscreen]) { top: 0; }
+/* 全文をたたんだときは、見出しといまの字幕の高さだけ */
+:host([data-compact]) { bottom: auto; height: auto; }
+@media (max-width: 1000px) {
+  :host([data-compact]) { top: auto; bottom: 0; }
+}
+.list[hidden] { display: none; }
+.yp { max-height: 100%; }
 
 .yp {
   --fs: 20px; --lh: 2; --ls: .05em; --font: sans-serif;

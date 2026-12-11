@@ -227,12 +227,63 @@ def check_youtube(browser, out: Path | None) -> None:
             ok(f"[YouTube] 時刻ボタンで {t} 秒へ移動、7 秒では {cur[0]} 行目「{cur[1]}」に色が付く") if t > 0 and cur[0] == "2" else fail(f"[YouTube] 同期がおかしい t={t} current={cur}")
             if out:
                 page.screenshot(path=str(out / "youtube.png"))
+            check_youtube_fullscreen(page, out)
             page.locator(f"{panel} >> .time").first.focus()
             page.keyboard.press("Escape")
             page.wait_for_timeout(200)
             gone = page.evaluate("() => !document.querySelector('yurudoku-captions')")
             ok("[YouTube] パネルの中で Esc を押すと閉じる") if gone else fail("[YouTube] Esc で閉じない")
         page.close()
+
+
+def check_youtube_fullscreen(page, out: Path | None) -> None:
+    state = """() => {
+      const host = document.querySelector('yurudoku-captions');
+      const r = host.getBoundingClientRect();
+      const list = host.shadowRoot.querySelector('.list');
+      return { fs: !!document.fullscreenElement, inside: !!document.fullscreenElement?.contains(host),
+               inBody: host.parentElement === document.body, top: r.top, height: Math.round(r.height),
+               visible: r.width > 0 && r.height > 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+               listHidden: list.hidden, active: host.shadowRoot.activeElement?.textContent ?? null };
+    }"""
+    page.locator(".ytp-fullscreen-button").click()
+    page.wait_for_timeout(500)
+    st = page.evaluate(state)
+    if st["fs"] and st["inside"] and st["visible"] and st["top"] == 0:
+        ok(f"[YouTube:全画面] パネルを全画面の中へ移した（上端 0・高さ {st['height']}px）")
+    else:
+        fail(f"[YouTube:全画面] パネルが見えない {st}")
+    page.evaluate(AXE)
+    v = page.evaluate(
+        """async (tags) => (await axe.run({ include: [['yurudoku-captions']] }, { runOnly: { type: 'tag', values: tags } })).violations.map(v => v.id)""",
+        WCAG_TAGS,
+    )
+    ok("[axe:YouTube:全画面] WCAG 違反なし") if not v else fail(f"[axe:YouTube:全画面] {v}")
+    # 全文をたたむ → いまの字幕だけ。フォーカスはボタンに残る
+    btn = page.locator("yurudoku-captions >> button:has-text('全文')")
+    btn.click()
+    page.wait_for_timeout(200)
+    st = page.evaluate(state)
+    expanded = btn.get_attribute("aria-expanded")
+    if st["listHidden"] and expanded == "false" and st["height"] < 300:
+        ok(f"[YouTube:全画面] 全文をたたむと高さ {st['height']}px（aria-expanded=false）")
+    else:
+        fail(f"[YouTube:全画面] たためない {st} expanded={expanded}")
+    v = page.evaluate(
+        """async (tags) => (await axe.run({ include: [['yurudoku-captions']] }, { runOnly: { type: 'tag', values: tags } })).violations.map(v => v.id)""",
+        WCAG_TAGS,
+    )
+    ok("[axe:YouTube:たたんだ状態] WCAG 違反なし") if not v else fail(f"[axe:YouTube:たたんだ状態] {v}")
+    if out:
+        page.screenshot(path=str(out / "youtube-fullscreen-compact.png"))
+    btn.click()
+    page.evaluate("() => document.exitFullscreen()")
+    page.wait_for_timeout(500)
+    st = page.evaluate(state)
+    if not st["fs"] and st["inBody"] and st["active"] == "全文" and not st["listHidden"]:
+        ok("[YouTube:全画面] 全画面を抜けると body へ戻り、フォーカスも残る")
+    else:
+        fail(f"[YouTube:全画面] 戻り方がおかしい {st}")
 
 
 def check_reflow(browser, out: Path | None) -> None:

@@ -26,6 +26,7 @@ export class YouTubePanel {
   private list?: HTMLElement;
   private now?: HTMLElement;
   private follow?: HTMLElement;
+  private listBtn?: HTMLButtonElement;
   private status?: HTMLElement;
   private trackSelect?: HTMLSelectElement;
   private settings!: Settings;
@@ -76,7 +77,13 @@ export class YouTubePanel {
     const closeBtn = button("閉じる", () => this.close());
     closeBtn.setAttribute("aria-label", "字幕パネルを閉じる（Esc）");
     const head = el("div", { class: "head" });
-    head.append(heading, settingsBtn, closeBtn);
+    // 全画面では動画の一部が隠れるので、いまの字幕だけにたためるようにする
+    const listBtn = button("全文", () => this.setCompact(listBtn.getAttribute("aria-expanded") === "true"));
+    listBtn.setAttribute("aria-expanded", "true");
+    listBtn.setAttribute("aria-controls", "yp-list");
+    listBtn.setAttribute("aria-label", "字幕の全文を隠す");
+    this.listBtn = listBtn;
+    head.append(heading, listBtn, settingsBtn, closeBtn);
 
     const panel = el("div", { class: "panel", id: "yp-settings", role: "group", "aria-label": "字幕の設定", hidden: "" });
     this.trackSelect = el("select", {});
@@ -102,7 +109,7 @@ export class YouTubePanel {
     this.now = el("div", { class: "now", "aria-hidden": "true" });
     this.follow = el("div", { class: "follow", hidden: "" });
     this.follow.append(button("いまの位置に戻る", () => this.resumeFollow()));
-    this.list = el("div", { class: "list", role: "region", "aria-label": "字幕の全文" });
+    this.list = el("div", { class: "list", id: "yp-list", role: "region", "aria-label": "字幕の全文" });
     this.list.addEventListener("wheel", this.pauseFollow, { passive: true });
     this.list.addEventListener("touchmove", this.pauseFollow, { passive: true });
     this.list.addEventListener("keydown", this.pauseFollow);
@@ -110,9 +117,11 @@ export class YouTubePanel {
     this.status = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
 
     root.append(head, panel, this.now, this.follow, this.list, this.status);
-    document.body.append(host);
+    (fullscreenHost() ?? document.body).append(host);
+    host.toggleAttribute("data-fullscreen", !!fullscreenHost());
     host.addEventListener("keydown", this.onKeydown);
     document.addEventListener("yt-navigate-finish", this.onNavigate);
+    document.addEventListener("fullscreenchange", this.onFullscreen);
     this.media.addEventListener("change", this.applySettings);
     this.contrastMedia.addEventListener("change", this.applySettings);
     this.applySettings();
@@ -125,6 +134,7 @@ export class YouTubePanel {
     this.loadRun++;
     this.detachVideo();
     document.removeEventListener("yt-navigate-finish", this.onNavigate);
+    document.removeEventListener("fullscreenchange", this.onFullscreen);
     this.media.removeEventListener("change", this.applySettings);
     this.contrastMedia.removeEventListener("change", this.applySettings);
     clearTimeout(this.followTimer);
@@ -300,6 +310,47 @@ export class YouTubePanel {
     if (el) this.scrollTo(el);
   }
 
+  /**
+   * 全画面では、全画面になった要素の外は見えない。パネルをその中へ移し、戻ったら body へ戻す。
+   * 移すとフォーカスが外れるので、パネルの中にあったら同じ部品へ戻す。
+   */
+  private onFullscreen = (): void => {
+    const host = this.host;
+    if (!host) return;
+    const target = fullscreenHost() ?? document.body;
+    host.toggleAttribute("data-fullscreen", target !== document.body);
+    if (host.parentNode === target) return;
+    const focused = this.shadow?.activeElement;
+    const scroll = this.list?.scrollTop ?? 0;
+    target.append(host);
+    if (this.list) this.list.scrollTop = scroll;
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+    const el = this.cueEls[this.current];
+    if (el && this.following) this.scrollTo(el);
+  };
+
+  /** 全文をたたんで、いまの字幕だけにする（全画面で動画を広く見たいとき） */
+  private setCompact(compact: boolean): void {
+    if (!this.host || !this.list || !this.listBtn) return;
+    this.host.toggleAttribute("data-compact", compact);
+    this.list.hidden = compact;
+    if (this.follow && compact) this.follow.hidden = true;
+    this.listBtn.setAttribute("aria-expanded", String(!compact));
+    this.listBtn.setAttribute("aria-label", compact ? "字幕の全文を表示" : "字幕の全文を隠す");
+    // たたんでいるあいだは、いまの字幕が唯一の表示なので読み上げソフトにも伝える
+    this.now?.setAttribute("aria-hidden", String(!compact));
+    if (this.now) {
+      if (compact) {
+        this.now.setAttribute("aria-live", "polite");
+        this.now.setAttribute("role", "status");
+      } else {
+        this.now.removeAttribute("aria-live");
+        this.now.removeAttribute("role");
+      }
+    }
+    if (!compact) this.resumeFollow();
+  }
+
   /** 別の動画に移ったら、その動画の字幕を読み直す */
   private onNavigate = (): void => {
     if (location.pathname === "/watch") void this.load(null);
@@ -339,6 +390,12 @@ export class YouTubePanel {
     e.stopPropagation();
     this.close();
   };
+}
+
+/** 全画面になっている要素（パネルを入れられるもの）。video そのものが全画面なら中に入れられないので null */
+function fullscreenHost(): Element | null {
+  const fs = document.fullscreenElement;
+  return fs && !(fs instanceof HTMLMediaElement) ? fs : null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string>, text?: string): HTMLElementTagNameMap[K] {

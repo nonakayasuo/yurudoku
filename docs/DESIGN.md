@@ -38,7 +38,8 @@ theLetter・Substack・note のようなプラットフォームでは、書き�
 - 字幕の一覧は、動画ページの側（MAIN world）のプレーヤー `#movie_player.getPlayerResponse()` から取る。拡張では background が `chrome.scripting.executeScript({ world: "MAIN" })` で動かす
 - `captionTracks[].baseUrl` を直接取りにいっても、いまの YouTube は**空の応答**を返す。プレーヤーに字幕を読み込ませ（`setOption("captions", "track", …)`）、プレーヤーが使った URL（付加情報 `pot` つき）を `performance` の記録から見つけて、`fmt=json3` で読み直す
 - 自動操作のブラウザ（Playwright など）では、プレーヤー自身にも空の応答が返る。検査は架空のページ（`test/fixtures/youtube-watch.html`）で行い、本物の YouTube では人が確かめる
-- 残り：全画面表示のときにパネルが見えない（全画面の要素の中に移す）、ライブ配信は未対応
+- 全画面：全画面になった要素の外は描かれないので、`fullscreenchange` でパネルをその要素の中へ移し、抜けたら body へ戻す（フォーカスとスクロール位置は保つ）。動画を広く見られるよう、全文をたたんでいまの字幕だけにできる（そのときだけ、いまの字幕を aria-live で伝える）
+- 残り：ライブ配信は未対応
 
 ## ② 書き手向け：公開前チェックの候補ルール
 

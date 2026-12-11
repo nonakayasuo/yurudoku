@@ -7,6 +7,7 @@
 <div id="movie_player" style="width:640px;height:360px;background:#000">
   <video style="width:640px;height:360px" muted></video>
   <button class="ytp-subtitles-button" aria-pressed="false" aria-label="字幕">字幕</button>
+  <button class="ytp-fullscreen-button" aria-label="全画面">全画面</button>
 </div>
 <h1>見本の動画</h1>
 <script>
@@ -25,6 +26,10 @@
     btn.setAttribute("aria-pressed", "true");
     fetch(`/api/timedtext?v=fixture&lang=${v.languageCode}&pot=fixture-token`);
   };
+  // 本物と同じく、動画ではなくプレーヤーの枠を全画面にする
+  document.querySelector(".ytp-fullscreen-button").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen(); else player.requestFullscreen();
+  });
   document.querySelector(".ytp-subtitles-button").addEventListener("click", (e) => {
     const b = e.currentTarget; b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
   });
