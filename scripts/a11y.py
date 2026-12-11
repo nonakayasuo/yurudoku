@@ -274,6 +274,21 @@ def main() -> int:
         page.close()
 
         page = new_page(browser)
+        open_reader(page, settings={"ruby": 0})
+        try:
+            page.wait_for_selector("yurudoku-reader >> article ruby", timeout=20000)
+            n = page.locator("yurudoku-reader >> article ruby").count()
+            focus_ok = page.evaluate("() => document.querySelector('yurudoku-reader').shadowRoot.activeElement?.tagName === 'H1'")
+            ok(f"[ルビ] {n} か所に振った") if n else fail("[ルビ] 1つも振られていない")
+            ok("[ルビ] 振り直したあともフォーカスは記事のタイトル") if focus_ok else fail("[ルビ] 振り直しでフォーカスが外れた")
+            run_axe(page, "ルビ")
+            if out:
+                page.screenshot(path=str(out / "ruby.png"))
+        except Exception as e:  # noqa: BLE001
+            fail(f"[ルビ] 振られない: {e}")
+        page.close()
+
+        page = new_page(browser)
         open_reader(page, EMPTY_URL)
         run_axe(page, "本文なし")
         page.close()

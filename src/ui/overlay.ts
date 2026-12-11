@@ -2,6 +2,7 @@ import { extract, type Extracted } from "../lib/extract";
 import { loadFontFor } from "../lib/fonts";
 import { collectItems, type ReadItem } from "../lib/items";
 import { loadProgress, progressKey, saveProgress } from "../lib/progress";
+import { applyRuby, loadTokenizer, RUBY_LEVELS } from "../lib/ruby";
 import { readingMinutes } from "../lib/sentences";
 import {
   FONTS,
@@ -38,6 +39,12 @@ export class ReaderOverlay {
   private playBtn?: HTMLButtonElement;
   private playLabel?: HTMLElement;
   private items: ReadItem[] = [];
+  private extracted?: Extracted;
+  /** ルビを付ける前の本文（ルビの段階を変えたら、ここから作り直す） */
+  private original?: DocumentFragment;
+  /** ルビの付け直しが重なったとき、古いほうを捨てるための番号 */
+  private rubyRun = 0;
+  private notice?: HTMLElement;
   /** いま読んでいる（次に読む）文の番号 */
   private cursor = 0;
   private focusView?: HTMLElement;
@@ -135,7 +142,9 @@ export class ReaderOverlay {
     this.host.remove();
     document.documentElement.style.overflow = this.prevOverflow;
     this.host = this.shadow = this.dialog = this.scroller = this.article = undefined;
-    this.focusView = this.focusText = this.focusCount = undefined;
+    this.focusView = this.focusText = this.focusCount = this.notice = undefined;
+    this.extracted = this.original = undefined;
+    this.rubyRun++;
     this.cursor = 0;
     this.speaker = undefined;
     this.items = [];
@@ -163,18 +172,10 @@ export class ReaderOverlay {
     const resume = el("div", { class: "resume", hidden: "" });
     // 記事の言語は元のページに合わせる（英語の Substack を英語として読ませるため。WCAG 3.1.2）
     const article = el("article", { class: "content", lang: document.documentElement.lang || "ja" });
-    article.append(el("h1", { tabindex: "-1" }, ex.title));
-    if (ex.lead) article.append(el("p", { class: "lead" }, ex.lead));
-    if (ex.byline) article.append(el("p", { class: "byline" }, ex.byline));
-    article.append(ex.content);
-
-    const source = el("p", { class: "source" });
-    const link = el("a", { href: location.href }, "元のページ");
-    source.append(
-      link,
-      "に表示されている内容だけを読んでいます。ゆる読を閉じるには Esc キー、または上の「閉じる」を押してください。",
-    );
-    article.append(source);
+    this.article = article;
+    this.extracted = ex;
+    this.original = ex.content.cloneNode(true) as DocumentFragment;
+    this.fillArticle(false);
 
     scroller.append(resume, article, this.renderFocusView(article.lang));
     dialog.append(scroller);
@@ -182,19 +183,86 @@ export class ReaderOverlay {
     dialog.append(this.status);
 
     this.scroller = scroller;
-    this.article = article;
 
     const chars = (article.textContent ?? "").replace(/\s/g, "").length;
     this.totalMinutes = readingMinutes(chars);
-    this.items = collectItems(article);
-    this.speaker = new Speaker(this.items, { onItem: this.onItem, onState: this.onState });
-    this.speaker.rate = this.settings.rate;
-    this.speaker.voiceURI = this.settings.voice;
+    this.refreshItems();
 
     article.addEventListener("click", this.onArticleClick);
     scroller.addEventListener("scroll", this.onScroll, { passive: true });
     this.applyView();
     void this.offerResume(resume);
+    if (this.settings.ruby >= 0) void this.applyRubySetting();
+  }
+
+  /** 記事の中身を（ルビのない元の本文から）作り直す */
+  private fillArticle(rubyNote: boolean): void {
+    const ex = this.extracted;
+    const article = this.article;
+    if (!ex || !article || !this.original) return;
+    const active = this.shadow?.activeElement;
+    const refocus = !!active && article.contains(active);
+
+    article.replaceChildren(el("h1", { tabindex: "-1" }, ex.title));
+    if (ex.lead) article.append(el("p", { class: "lead" }, ex.lead));
+    if (ex.byline) article.append(el("p", { class: "byline" }, ex.byline));
+    if (rubyNote) {
+      article.append(
+        el("p", { class: "ruby-note", "data-no-ruby": "" }, "ルビは自動で付けています。読みがまちがっていることがあります。"),
+      );
+    }
+    article.append(this.original.cloneNode(true));
+    const source = el("p", { class: "source", "data-no-ruby": "" });
+    source.append(
+      el("a", { href: location.href }, "元のページ"),
+      "に表示されている内容だけを読んでいます。ゆる読を閉じるには Esc キー、または上の「閉じる」を押してください。",
+    );
+    article.append(source);
+    if (refocus) article.querySelector<HTMLElement>("h1")?.focus();
+  }
+
+  /** 読み上げの単位を数え直す。読む位置と、読み上げ中かどうかは引き継ぐ */
+  private refreshItems(): void {
+    if (!this.article) return;
+    const wasPlaying = this.speaker?.state === "playing";
+    this.speaker?.stop();
+    this.items = collectItems(this.article);
+    this.speaker = new Speaker(this.items, { onItem: this.onItem, onState: this.onState });
+    this.speaker.rate = this.settings.rate;
+    this.speaker.voiceURI = this.settings.voice;
+    this.cursor = Math.min(this.cursor, Math.max(0, this.items.length - 1));
+    this.speaker.seek(this.cursor);
+    if (wasPlaying) this.speaker.play(this.cursor);
+    if (this.sentenceView) this.renderFocus();
+  }
+
+  private async applyRubySetting(): Promise<void> {
+    const level = this.settings.ruby;
+    const run = ++this.rubyRun;
+    if (level < 0) {
+      this.fillArticle(false);
+      this.refreshItems();
+      this.announce("");
+      return;
+    }
+    this.announce("ルビを準備しています…");
+    const tokenize = await loadTokenizer().catch(() => null);
+    if (run !== this.rubyRun || !this.article) return;
+    if (!tokenize) {
+      this.announce("ルビの辞書を読み込めませんでした");
+      return;
+    }
+    this.fillArticle(true);
+    applyRuby(this.article, tokenize, level);
+    this.refreshItems();
+    this.loadFont();
+    this.announce("ルビを付けました");
+  }
+
+  /** 準備の進み具合を、画面（設定の横）と読み上げソフトの両方に知らせる */
+  private announce(message: string): void {
+    if (this.notice) this.notice.textContent = message;
+    if (this.status && message) this.status.textContent = message;
   }
 
   /** 1文ずつ表示。長い段落が苦手な人のために、いまの1文だけを大きく見せる */
@@ -313,7 +381,13 @@ export class ReaderOverlay {
       select("表示", Object.entries(VIEWS).map(([id, label]) => [id, label]), s.view, (v) =>
         this.update({ view: v as ViewId }),
       ),
+      select("ルビ", RUBY_LEVELS.map(([v, label]) => [String(v), label]), String(s.ruby), (v) =>
+        this.update({ ruby: Number(v) }),
+      ),
     );
+    // 状態は sr-only の role="status" で読み上げソフトに伝えるので、こちらは見た目だけ
+    this.notice = el("span", { class: "notice", "aria-hidden": "true" });
+    panel.append(this.notice);
 
     // 設定の開け閉め（狭い画面では本文の場所を空けるため最初は閉じる。WCAG 1.4.10）
     const open = innerWidth >= PANEL_OPEN_MIN.width && innerHeight >= PANEL_OPEN_MIN.height;
@@ -359,6 +433,7 @@ export class ReaderOverlay {
     if (patch.voice !== undefined) this.speaker?.setVoice(patch.voice);
     if (patch.view !== undefined) this.applyView();
     if (patch.font !== undefined) this.loadFont();
+    if (patch.ruby !== undefined) void this.applyRubySetting();
     void saveSettings(this.settings);
   }
 

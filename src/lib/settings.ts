@@ -17,6 +17,8 @@ export interface Settings {
   theme: ThemeId;
   /** ふつうの表示か、1文ずつの表示か */
   view: ViewId;
+  /** ルビの段階（src/lib/ruby.ts の RUBY_LEVELS。-1 はなし） */
+  ruby: number;
   /** 読み上げの速さ（倍） */
   rate: number;
   /** 読み上げの声（voiceURI。空ならブラウザの日本語の既定） */
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   font: "ud",
   theme: "auto",
   view: "page",
+  ruby: -1,
   rate: 1,
   voice: "",
 };

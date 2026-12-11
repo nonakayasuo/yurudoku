@@ -73,6 +73,10 @@ export const STYLES = /* css */ `
 .content td, .content th { border: 1px solid var(--border); padding: .25em .5em; }
 .content pre { white-space: pre-wrap; font-size: .85em; }
 .lead { color: var(--muted); font-size: .95em; }
+.content ruby, .focus-text ruby { ruby-position: over; }
+.content rt, .focus-text rt { font-size: .5em; line-height: 1; letter-spacing: 0; user-select: none; }
+.ruby-note { color: var(--muted); font-size: .75em; }
+.notice { color: var(--muted); }
 .byline { color: var(--muted); font-size: .8em; margin-bottom: 2em; }
 .source { margin-top: 4em; padding-top: 1em; border-top: 1px solid var(--border); color: var(--muted); font-size: .75em; line-height: 1.8; }
 
