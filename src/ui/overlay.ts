@@ -1,0 +1,395 @@
+import { extract, type Extracted } from "../lib/extract";
+import { collectItems, type ReadItem } from "../lib/items";
+import { loadProgress, progressKey, saveProgress } from "../lib/progress";
+import { readingMinutes } from "../lib/sentences";
+import { FONTS, loadSettings, saveSettings, THEMES, type FontId, type Settings, type ThemeId } from "../lib/settings";
+import { japaneseVoices, Speaker, ttsSupported, type SpeakerState } from "../lib/tts";
+import { STYLES } from "./styles";
+
+const HIGHLIGHT = "yurudoku-current";
+
+/**
+ * ページの上に重ねて出す「ゆる読モード」。
+ * 元のページは inert にして、読み上げソフトやキーボード操作がこちらだけに向くようにする。
+ */
+export class ReaderOverlay {
+  private host?: HTMLElement;
+  private shadow?: ShadowRoot;
+  private dialog?: HTMLElement;
+  private scroller?: HTMLElement;
+  private article?: HTMLElement;
+  private metaEl?: HTMLElement;
+  private status?: HTMLElement;
+  private playBtn?: HTMLButtonElement;
+  private items: ReadItem[] = [];
+  private speaker?: Speaker;
+  private settings!: Settings;
+  private totalMinutes = 1;
+  private activeBlock?: Element;
+  private prevFocus: Element | null = null;
+  private prevBodyInert = false;
+  private prevOverflow = "";
+  private saveTimer = 0;
+  /** 閉じるときに外すイベントなど */
+  private cleanups: (() => void)[] = [];
+  private key = progressKey(location);
+  private media = matchMedia("(prefers-color-scheme: dark)");
+
+  get isOpen(): boolean {
+    return !!this.host;
+  }
+
+  async toggle(): Promise<void> {
+    if (this.isOpen) this.close();
+    else await this.open();
+  }
+
+  async open(): Promise<void> {
+    if (this.isOpen) return;
+    this.key = progressKey(location);
+    this.settings = await loadSettings();
+    const extracted = extract(document, location);
+
+    this.prevFocus = document.activeElement;
+    this.prevBodyInert = document.body.inert;
+    this.prevOverflow = document.documentElement.style.overflow;
+
+    const host = document.createElement("yurudoku-reader");
+    const shadow = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = STYLES;
+    shadow.append(style);
+
+    const dialog = el("div", { class: "yd", role: "dialog", "aria-modal": "true", "aria-label": "ゆる読モード", lang: "ja", tabindex: "-1" });
+    if (!("highlights" in CSS) || typeof Highlight === "undefined") dialog.classList.add("no-highlight");
+    shadow.append(dialog);
+
+    this.host = host;
+    this.shadow = shadow;
+    this.dialog = dialog;
+
+    document.documentElement.append(host);
+    document.body.inert = true;
+    document.documentElement.style.overflow = "hidden";
+    document.addEventListener("keydown", this.onKeydown, true);
+    this.media.addEventListener("change", this.applySettings);
+
+    if (extracted) this.renderArticle(extracted);
+    else this.renderEmpty();
+    this.applySettings();
+    dialog.focus();
+  }
+
+  close(): void {
+    if (!this.host) return;
+    // stop() は読む位置を先頭に戻すので、先にしおりを保存する
+    this.flushProgress();
+    this.speaker?.stop();
+    this.setHighlight(null);
+    document.removeEventListener("keydown", this.onKeydown, true);
+    this.media.removeEventListener("change", this.applySettings);
+    for (const fn of this.cleanups.splice(0)) fn();
+    this.host.remove();
+    document.body.inert = this.prevBodyInert;
+    document.documentElement.style.overflow = this.prevOverflow;
+    this.host = this.shadow = this.dialog = this.scroller = this.article = undefined;
+    this.speaker = undefined;
+    this.items = [];
+    if (this.prevFocus instanceof HTMLElement) this.prevFocus.focus();
+  }
+
+  // ---- 描画 ----
+
+  private renderEmpty(): void {
+    const box = el("div", { class: "empty" });
+    box.append(
+      el("p", {}, "このページでは本文を見つけられませんでした。"),
+      el("p", {}, "記事のページを開いてから、もう一度お試しください。"),
+    );
+    const close = button("閉じる", () => this.close());
+    box.append(close);
+    this.dialog!.append(box);
+  }
+
+  private renderArticle(ex: Extracted): void {
+    const dialog = this.dialog!;
+    dialog.append(this.renderToolbar());
+
+    const scroller = el("div", { class: "scroll" });
+    const resume = el("div", { class: "resume", hidden: "" });
+    const article = el("article", { class: "content" });
+    article.append(el("h1", {}, ex.title));
+    if (ex.lead) article.append(el("p", { class: "lead" }, ex.lead));
+    if (ex.byline) article.append(el("p", { class: "byline" }, ex.byline));
+    article.append(ex.content);
+
+    const source = el("p", { class: "source" });
+    const link = el("a", { href: location.href }, "元のページ");
+    source.append(
+      link,
+      "に表示されている内容だけを読んでいます。ゆる読を閉じるには Esc キー、またはツールバーの「閉じる」を押してください。",
+    );
+    article.append(source);
+
+    scroller.append(resume, article);
+    dialog.append(scroller);
+    this.status = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
+    dialog.append(this.status);
+
+    this.scroller = scroller;
+    this.article = article;
+
+    const chars = (article.textContent ?? "").replace(/\s/g, "").length;
+    this.totalMinutes = readingMinutes(chars);
+    this.items = collectItems(article);
+    this.speaker = new Speaker(
+      this.items.map((i) => i.text),
+      { onItem: this.onItem, onState: this.onState },
+    );
+    this.speaker.rate = this.settings.rate;
+    this.speaker.voiceURI = this.settings.voice;
+
+    article.addEventListener("click", this.onArticleClick);
+    scroller.addEventListener("scroll", this.onScroll, { passive: true });
+    this.updateMeta();
+    void this.offerResume(resume);
+  }
+
+  private renderToolbar(): HTMLElement {
+    const s = this.settings;
+    const bar = el("div", { class: "bar", role: "toolbar", "aria-label": "読みやすさの設定" });
+
+    const closeBtn = button("閉じる", () => this.close());
+    closeBtn.setAttribute("aria-label", "ゆる読モードを閉じる（Esc）");
+
+    // 読み上げ
+    const speech = el("div", { class: "group", role: "group", "aria-label": "読み上げ" });
+    if (ttsSupported()) {
+      this.playBtn = button("▶ 読み上げ", () => this.togglePlay());
+      this.playBtn.classList.add("primary");
+      this.playBtn.setAttribute("aria-pressed", "false");
+      const stopBtn = button("■ 止める", () => {
+        this.speaker?.stop();
+        this.setHighlight(null);
+      });
+      const rate = select(
+        "速さ",
+        [0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.6, 1.8, 2].map((v) => [String(v), `${v}倍`]),
+        String(s.rate),
+        (v) => this.update({ rate: Number(v) }),
+      );
+      const voiceSel = select("声", [["", "標準"]], s.voice, (v) => this.update({ voice: v }));
+      const fillVoices = () => {
+        const sel = voiceSel.querySelector("select")!;
+        const voices = japaneseVoices();
+        sel.replaceChildren(option("", "標準"), ...voices.map((v) => option(v.voiceURI, v.name)));
+        sel.value = voices.some((v) => v.voiceURI === this.settings.voice) ? this.settings.voice : "";
+      };
+      fillVoices();
+      speechSynthesis.addEventListener("voiceschanged", fillVoices);
+      this.cleanups.push(() => speechSynthesis.removeEventListener("voiceschanged", fillVoices));
+      speech.append(this.playBtn, stopBtn, rate, voiceSel);
+    } else {
+      speech.append(el("span", {}, "このブラウザは読み上げに対応していません"));
+    }
+
+    // 見た目
+    const look = el("div", { class: "group", role: "group", "aria-label": "文字と背景" });
+    look.append(
+      select("文字", [14, 16, 18, 20, 22, 24, 28, 32].map((v) => [String(v), `${v}`]), String(s.fontSize), (v) =>
+        this.update({ fontSize: Number(v) }),
+      ),
+      select("行間", [1.6, 1.8, 2, 2.2, 2.5].map((v) => [String(v), `${v}`]), String(s.lineHeight), (v) =>
+        this.update({ lineHeight: Number(v) }),
+      ),
+      select("字間", [[ "0", "なし" ], [ "0.05", "少し" ], [ "0.1", "広め" ], [ "0.15", "かなり" ]], String(s.letterSpacing), (v) =>
+        this.update({ letterSpacing: Number(v) }),
+      ),
+      select("行の長さ", [[ "24", "短い" ], [ "34", "ふつう" ], [ "44", "長い" ]], String(s.width), (v) =>
+        this.update({ width: Number(v) }),
+      ),
+      select("書体", Object.entries(FONTS).map(([id, f]) => [id, f.label]), s.font, (v) => this.update({ font: v as FontId })),
+      select("背景", Object.entries(THEMES).map(([id, label]) => [id, label]), s.theme, (v) =>
+        this.update({ theme: v as ThemeId }),
+      ),
+    );
+
+    this.metaEl = el("span", { class: "meta" });
+    bar.append(closeBtn, speech, look, this.metaEl);
+    return bar;
+  }
+
+  private async offerResume(resume: HTMLElement): Promise<void> {
+    const saved = await loadProgress(this.key);
+    if (!saved || saved.ratio < 0.03 || !this.scroller) return;
+    const pct = Math.round(saved.ratio * 100);
+    const go = button(`前回の続き（${pct}%）から読む`, () => {
+      const sc = this.scroller!;
+      sc.scrollTop = saved.ratio * (sc.scrollHeight - sc.clientHeight);
+      this.speaker?.seek(saved.item);
+      if (this.items[saved.item]) this.setHighlight(this.items[saved.item]!);
+      resume.hidden = true;
+    });
+    const dismiss = button("はじめから", () => {
+      resume.hidden = true;
+    });
+    resume.append(go, dismiss);
+    resume.hidden = false;
+  }
+
+  // ---- 設定 ----
+
+  private update(patch: Partial<Settings>): void {
+    this.settings = { ...this.settings, ...patch };
+    this.applySettings();
+    if (patch.rate !== undefined) this.speaker?.setRate(patch.rate);
+    if (patch.voice !== undefined) this.speaker?.setVoice(patch.voice);
+    void saveSettings(this.settings);
+  }
+
+  private applySettings = (): void => {
+    const d = this.dialog;
+    if (!d) return;
+    const s = this.settings;
+    d.style.setProperty("--fs", `${s.fontSize}px`);
+    d.style.setProperty("--lh", String(s.lineHeight));
+    d.style.setProperty("--ls", `${s.letterSpacing}em`);
+    d.style.setProperty("--w", `${s.width}em`);
+    d.style.setProperty("--font", FONTS[s.font]?.stack ?? FONTS.ud.stack);
+    const theme = s.theme === "auto" ? (this.media.matches ? "dark" : "light") : s.theme;
+    d.dataset.theme = theme;
+  };
+
+  // ---- 読み上げ ----
+
+  private togglePlay(): void {
+    const sp = this.speaker;
+    if (!sp) return;
+    if (sp.state === "playing") sp.pause();
+    else sp.play();
+  }
+
+  private onItem = (index: number): void => {
+    const item = this.items[index];
+    if (!item) return;
+    this.setHighlight(item);
+    this.scrollIntoView(item);
+    this.scheduleProgress();
+  };
+
+  private onState = (state: SpeakerState): void => {
+    if (!this.playBtn) return;
+    const playing = state === "playing";
+    this.playBtn.textContent = playing ? "❚❚ 一時停止" : state === "paused" ? "▶ 続きを読む" : "▶ 読み上げ";
+    this.playBtn.setAttribute("aria-pressed", String(playing));
+    if (this.status) {
+      this.status.textContent = playing ? "読み上げ中" : state === "paused" ? "一時停止しました" : "読み上げを終えました";
+    }
+    if (state === "idle") this.setHighlight(null);
+  };
+
+  /** 段落をクリックすると、そこから読む位置を移す */
+  private onArticleClick = (e: Event): void => {
+    const target = e.target as Element;
+    if (target.closest("a")) return;
+    const index = this.items.findIndex((i) => i.block === target || i.block.contains(target) || target.contains(i.block));
+    if (index < 0 || !this.speaker) return;
+    this.speaker.seek(index);
+    this.setHighlight(this.items[index]!);
+  };
+
+  private setHighlight(item: ReadItem | null): void {
+    const registry = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
+    if (registry && typeof Highlight !== "undefined") {
+      if (item && item.block.tagName !== "IMG") registry.set(HIGHLIGHT, new Highlight(item.range));
+      else registry.delete(HIGHLIGHT);
+    }
+    this.activeBlock?.classList.remove("yd-active");
+    this.activeBlock = item?.block;
+    this.activeBlock?.classList.add("yd-active");
+  }
+
+  private scrollIntoView(item: ReadItem): void {
+    const sc = this.scroller;
+    if (!sc) return;
+    const rect = item.range.getBoundingClientRect();
+    const box = sc.getBoundingClientRect();
+    // 画面の上下 1/4 より外に出たら、文が画面の3分の1あたりに来るように動かす
+    if (rect.top < box.top + box.height * 0.15 || rect.bottom > box.bottom - box.height * 0.25) {
+      sc.scrollTop += rect.top - box.top - box.height / 3;
+    }
+  }
+
+  // ---- しおりと残り時間 ----
+
+  private onScroll = (): void => {
+    this.updateMeta();
+    this.scheduleProgress();
+  };
+
+  private ratio(): number {
+    const sc = this.scroller;
+    if (!sc) return 0;
+    const max = sc.scrollHeight - sc.clientHeight;
+    return max > 0 ? Math.min(1, sc.scrollTop / max) : 1;
+  }
+
+  private updateMeta(): void {
+    if (!this.metaEl) return;
+    const left = Math.max(0, Math.ceil(this.totalMinutes * (1 - this.ratio())));
+    this.metaEl.textContent = `約${this.totalMinutes}分・残り${left}分`;
+  }
+
+  private scheduleProgress(): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => this.flushProgress(), 1000);
+  }
+
+  private flushProgress(): void {
+    clearTimeout(this.saveTimer);
+    if (!this.scroller) return;
+    void saveProgress(this.key, { ratio: this.ratio(), item: this.speaker?.index ?? 0, at: Date.now() });
+  }
+
+  private onKeydown = (e: KeyboardEvent): void => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.close();
+    }
+  };
+}
+
+// ---- 小さな DOM ヘルパー ----
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(label: string, onClick: () => void): HTMLButtonElement {
+  const b = el("button", { type: "button" }, label);
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function option(value: string, label: string): HTMLOptionElement {
+  const o = el("option", { value }, label);
+  return o;
+}
+
+function select(label: string, options: string[][], value: string, onChange: (v: string) => void): HTMLLabelElement {
+  const wrap = el("label", {});
+  const sel = el("select", {});
+  sel.append(...options.map(([v, l]) => option(v!, l!)));
+  sel.value = value;
+  sel.addEventListener("change", () => onChange(sel.value));
+  wrap.append(label, sel);
+  return wrap;
+}

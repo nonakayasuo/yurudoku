@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "ゆる読（yurudoku）",
+  "short_name": "ゆる読",
+  "version": "0.1.0",
+  "description": "ニュースレターやブログを、読み上げ・文字の大きさ・書体・背景色を変えて「ゆるく」読めるようにします。",
+  "minimum_chrome_version": "105",
+  "action": {
+    "default_title": "ゆる読モード（Alt+Shift+Y）"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+Y" },
+      "description": "ゆる読モードを開く・閉じる"
+    }
+  }
+}
