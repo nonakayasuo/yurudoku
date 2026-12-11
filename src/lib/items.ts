@@ -5,6 +5,21 @@ export interface ReadItem {
   text: string;
   range: Range;
   block: Element;
+  /** 読む前に置く間（ミリ秒）。段落や見出しの切れ目を耳で分かるようにする */
+  pause: number;
+}
+
+/** 間の長さ（ミリ秒） */
+export const PAUSE = { heading: 700, image: 450, block: 350, sentence: 0 } as const;
+
+const isHeading = (el: Element | undefined) => !!el && /^H[1-6]$/.test(el.tagName);
+
+function pauseBefore(prev: ReadItem | undefined, block: Element): number {
+  if (!prev) return 0;
+  if (prev.block === block) return PAUSE.sentence;
+  if (isHeading(block) || isHeading(prev.block)) return PAUSE.heading;
+  if (block.tagName === "IMG" || prev.block.tagName === "IMG") return PAUSE.image;
+  return PAUSE.block;
 }
 
 /** 文を持つ要素。入れ子のときは内側の要素の文はそちらで数える */
@@ -83,7 +98,7 @@ export function collectItems(root: Element): ReadItem[] {
       if (!alt || el.hasAttribute("data-missing-alt")) continue;
       const range = doc.createRange();
       range.selectNode(el);
-      items.push({ text: `画像：${alt}`, range, block: el });
+      items.push({ text: `画像：${alt}`, range, block: el, pause: pauseBefore(items.at(-1), el) });
       continue;
     }
     const index = indexText(el);
@@ -92,6 +107,7 @@ export function collectItems(root: Element): ReadItem[] {
         text: speakable(index.text.slice(s.start, s.end)),
         range: rangeFor(index, s.start, s.end, doc),
         block: el,
+        pause: pauseBefore(items.at(-1), el),
       });
     }
   }

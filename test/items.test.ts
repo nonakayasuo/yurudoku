@@ -39,6 +39,18 @@ describe("collectItems", () => {
   });
 });
 
+test("段落・見出し・画像の切れ目に間を置き、同じ段落の文の間には置かない", () => {
+  const r = root("<h2>見出し</h2><p>一文目。二文目。</p><p>次の段落。</p><img src='a' alt='図'><p>後。</p>");
+  expect(collectItems(r).map((i) => [i.text, i.pause])).toEqual([
+    ["見出し", 0],
+    ["一文目。", 700],
+    ["二文目。", 0],
+    ["次の段落。", 350],
+    ["画像：図", 450],
+    ["後。", 450],
+  ]);
+});
+
 test("indexText はルビの読みを含めない", () => {
   const r = root("<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>を読む</p>");
   expect(indexText(r.querySelector("p")!).text).toBe("漢字を読む");

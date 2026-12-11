@@ -28,14 +28,20 @@ export class Speaker {
   /** 止めたあとに古い発話の onend が来ても無視するための番号 */
   private token = 0;
 
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
   constructor(
-    private texts: string[],
+    private items: readonly { text: string; pause?: number }[],
     private opts: SpeakerOptions,
   ) {}
 
+  private get length(): number {
+    return this.items.length;
+  }
+
   play(from = this.index): void {
-    if (!this.texts.length) return;
-    this.index = Math.min(Math.max(0, from), this.texts.length - 1);
+    if (!this.length) return;
+    this.index = Math.min(Math.max(0, from), this.length - 1);
     this.cancel();
     this.setState("playing");
     this.speakCurrent();
@@ -56,7 +62,7 @@ export class Speaker {
   /** 文の位置を移す。読み上げ中ならそこから読み直す */
   seek(index: number): void {
     if (this.state === "playing") this.play(index);
-    else this.index = Math.min(Math.max(0, index), Math.max(0, this.texts.length - 1));
+    else this.index = Math.min(Math.max(0, index), Math.max(0, this.length - 1));
   }
 
   setRate(rate: number): void {
@@ -71,7 +77,7 @@ export class Speaker {
 
   private speakCurrent(): void {
     const token = this.token;
-    const text = this.texts[this.index];
+    const text = this.items[this.index]?.text;
     if (text === undefined) return;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "ja-JP";
@@ -80,9 +86,12 @@ export class Speaker {
     if (voice) u.voice = voice;
     const next = () => {
       if (token !== this.token || this.state !== "playing") return;
-      if (this.index + 1 < this.texts.length) {
+      if (this.index + 1 < this.length) {
         this.index++;
-        this.speakCurrent();
+        // 段落・見出しの切れ目では少し間を置く（速く読むときは間も短くする）
+        const pause = (this.items[this.index]?.pause ?? 0) / this.rate;
+        if (pause > 0) this.timer = setTimeout(() => token === this.token && this.speakCurrent(), pause);
+        else this.speakCurrent();
       } else {
         this.index = 0;
         this.setState("idle");
@@ -100,6 +109,7 @@ export class Speaker {
 
   private cancel(): void {
     this.token++;
+    clearTimeout(this.timer);
     if (ttsSupported()) speechSynthesis.cancel();
   }
 

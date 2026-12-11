@@ -168,10 +168,7 @@ export class ReaderOverlay {
     const chars = (article.textContent ?? "").replace(/\s/g, "").length;
     this.totalMinutes = readingMinutes(chars);
     this.items = collectItems(article);
-    this.speaker = new Speaker(
-      this.items.map((i) => i.text),
-      { onItem: this.onItem, onState: this.onState },
-    );
+    this.speaker = new Speaker(this.items, { onItem: this.onItem, onState: this.onState });
     this.speaker.rate = this.settings.rate;
     this.speaker.voiceURI = this.settings.voice;
 
