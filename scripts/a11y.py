@@ -28,6 +28,7 @@ from playwright.sync_api import Page, sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 ARTICLE_URL = "https://demo.theletter.jp/posts/a11y-fixture"
 EMPTY_URL = "https://example.org/no-article"
+YOUTUBE_URL = "https://www.youtube.com/watch?v=fixture"
 # 同梱ファイル（書体・辞書）は dist から配る。拡張の外なので content.js にこの場所を教える
 ASSET_BASE = "https://yurudoku-assets.test/"
 MIME = {".woff2": "font/woff2", ".json": "application/json", ".gz": "application/octet-stream"}
@@ -38,7 +39,15 @@ AXE = (ROOT / "node_modules" / "axe-core" / "axe.min.js").read_text()
 FIXTURES = {
     ARTICLE_URL: (ROOT / "test" / "fixtures" / "theletter-article.html").read_text(),
     EMPTY_URL: (ROOT / "test" / "fixtures" / "no-article.html").read_text(),
+    "https://www.youtube.com/watch": (ROOT / "test" / "fixtures" / "youtube-watch.html").read_text(),
 }
+
+# 架空の字幕（json3 形式）。10秒ごとに区切りのある 30 行
+FAKE_LINES = ["今日は字幕を読みやすくする話をします。", "文字の大きさや背景の色を変えられます。", "漢字には読みを振ることもできます。"]
+FAKE_JSON3 = json.dumps({"events": [
+    {"tStartMs": i * 3000 + (i // 3) * 2000, "dDurationMs": 2500, "segs": [{"utf8": FAKE_LINES[i % 3]}]}
+    for i in range(30)
+]}, ensure_ascii=False)
 
 problems: list[str] = []
 
@@ -66,6 +75,11 @@ def new_page(browser, width=1100, height=850) -> Page:
             fill = "#ccd" if "blue" in url else "#dcc"
             svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='600' height='160'><rect width='600' height='160' fill='{fill}'/></svg>"
             return route.fulfill(status=200, content_type="image/svg+xml", body=svg)
+        if "/api/timedtext" in url:
+            # いまの YouTube と同じく、付加情報（pot）のない URL には中身を返さない
+            full = route.request.url
+            body = FAKE_JSON3 if ("pot=" in full and "fmt=json3" in full) else ""
+            return route.fulfill(status=200, content_type="application/json", body=body)
         route.fulfill(status=200, content_type="text/html; charset=utf-8",
                       body=FIXTURES.get(url, "<!DOCTYPE html><title>404</title>"))
     page.route("https://**/*", serve)
@@ -81,7 +95,7 @@ def open_reader(page: Page, url=ARTICLE_URL, settings: dict | None = None) -> No
         page.evaluate("s => localStorage.setItem('yurudoku:settings', JSON.stringify(s))", settings)
     page.evaluate("b => { window.__YURUDOKU_ASSET_BASE__ = b }", ASSET_BASE)
     page.evaluate(CONTENT)
-    page.wait_for_selector("yurudoku-reader")
+    page.wait_for_selector("yurudoku-reader, yurudoku-captions")
     page.wait_for_timeout(300)
 
 
@@ -166,6 +180,59 @@ def check_keyboard(page: Page) -> None:
         fail(f"[focus] 閉じたあとフォーカスが元に戻らない（今: {back!r}）")
     else:
         ok("[keyboard] Esc で閉じ、開く前のリンクにフォーカスが戻る")
+
+
+def check_youtube(browser, out: Path | None) -> None:
+    panel = "yurudoku-captions"
+    for theme in ["light", "dark", "contrast"]:
+        page = new_page(browser, 1280, 800)
+        open_reader(page, YOUTUBE_URL, settings={"theme": theme})
+        try:
+            page.wait_for_selector(f"{panel} >> .cue", timeout=15000)
+        except Exception:  # noqa: BLE001
+            fail(f"[YouTube:{theme}] 字幕が表示されない: {page.locator(panel).text_content()}")
+            page.close()
+            continue
+        page.evaluate(AXE)
+        result = page.evaluate(
+            """async (tags) => {
+              const r = await axe.run({ include: [['yurudoku-captions']] }, { runOnly: { type: 'tag', values: tags } });
+              return r.violations.map(v => ({ id: v.id, help: v.help, nodes: v.nodes.slice(0, 3).map(n => n.target) }));
+            }""",
+            WCAG_TAGS,
+        )
+        if result:
+            for v in result:
+                fail(f"[axe:YouTube:{theme}] {v['id']} {v['help']} {v['nodes']}")
+        else:
+            ok(f"[axe:YouTube:{theme}] WCAG 違反なし")
+        if theme == "light":
+            info = page.evaluate(
+                """() => {
+                  const r = document.querySelector('yurudoku-captions').shadowRoot;
+                  return { cues: r.querySelectorAll('.cue').length, paras: r.querySelectorAll('.para').length,
+                           tracks: r.querySelectorAll('select option').length > 0 ? [...r.querySelector('.panel select').options].map(o => o.textContent) : [],
+                           ccRestored: document.querySelector('.ytp-subtitles-button').getAttribute('aria-pressed') === 'false',
+                           pageInert: [...document.body.children].some(e => e.inert) };
+                }"""
+            )
+            ok(f"[YouTube] 字幕 {info['cues']} 行・{info['paras']} 段落、字幕の選択肢 {info['tracks']}") if info["cues"] == 30 else fail(f"[YouTube] 字幕の行数が違う {info}")
+            ok("[YouTube] 字幕ボタンの状態を元に戻した") if info["ccRestored"] else fail("[YouTube] 字幕ボタンが押されたまま")
+            ok("[YouTube] ページは操作できるまま（inert にしない）") if not info["pageInert"] else fail("[YouTube] ページが inert になっている")
+            # 時刻ボタン → 動画の位置が動く。timeupdate で、いまの行に色が付く
+            page.locator(f"{panel} >> .time").nth(2).click()
+            t = page.evaluate("() => document.querySelector('video').currentTime")
+            page.evaluate("() => { const v = document.querySelector('video'); v.currentTime = 7; v.dispatchEvent(new Event('timeupdate')); }")
+            cur = page.evaluate("() => { const r = document.querySelector('yurudoku-captions').shadowRoot; return [r.querySelector('.cue.current')?.dataset.i, r.querySelector('.now').textContent]; }")
+            ok(f"[YouTube] 時刻ボタンで {t} 秒へ移動、7 秒では {cur[0]} 行目「{cur[1]}」に色が付く") if t > 0 and cur[0] == "2" else fail(f"[YouTube] 同期がおかしい t={t} current={cur}")
+            if out:
+                page.screenshot(path=str(out / "youtube.png"))
+            page.locator(f"{panel} >> .time").first.focus()
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(200)
+            gone = page.evaluate("() => !document.querySelector('yurudoku-captions')")
+            ok("[YouTube] パネルの中で Esc を押すと閉じる") if gone else fail("[YouTube] Esc で閉じない")
+        page.close()
 
 
 def check_reflow(browser, out: Path | None) -> None:
@@ -314,6 +381,9 @@ def main() -> int:
             else:
                 fail(f"[書体:{font_id}] {family} が使えない {info}")
             page.close()
+
+        print("■ YouTube の字幕パネル")
+        check_youtube(browser, out)
 
         print("■ キーボード・フォーカス・押せる大きさ")
         page = new_page(browser)

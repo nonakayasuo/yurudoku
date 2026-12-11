@@ -11,7 +11,7 @@ export const THEME_COLORS = {
 
 export type ConcreteTheme = keyof typeof THEME_COLORS;
 
-const themeVars = (c: (typeof THEME_COLORS)[ConcreteTheme]) =>
+export const themeVars = (c: (typeof THEME_COLORS)[ConcreteTheme]) =>
   Object.entries(c).map(([k, v]) => `--${k}: ${v};`).join(" ");
 
 export const STYLES = /* css */ `

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>見本の動画 - YouTube</title></head>
+<body>
+<!-- YouTube の動画ページのうち、ゆる読が使う部分だけをまねた架空のページ（検査用） -->
+<div id="masthead" style="height:56px"><a href="/">YouTube</a></div>
+<div id="movie_player" style="width:640px;height:360px;background:#000">
+  <video style="width:640px;height:360px" muted></video>
+  <button class="ytp-subtitles-button" aria-pressed="false" aria-label="字幕">字幕</button>
+</div>
+<h1>見本の動画</h1>
+<script>
+  // プレーヤーの関数のまね。字幕を読み込ませると、付加情報つきの URL で字幕を取りにいく
+  const player = document.getElementById("movie_player");
+  player.getPlayerResponse = () => ({
+    videoDetails: { videoId: "fixture" },
+    captions: { playerCaptionsTracklistRenderer: { captionTracks: [
+      { languageCode: "ja", kind: "asr", name: { simpleText: "日本語 (自動生成)" }, baseUrl: "/api/timedtext?v=fixture&lang=ja&kind=asr" },
+      { languageCode: "en", name: { simpleText: "英語" }, baseUrl: "/api/timedtext?v=fixture&lang=en" },
+    ] } },
+  });
+  player.loadModule = () => {};
+  player.setOption = (_m, _k, v) => {
+    const btn = document.querySelector(".ytp-subtitles-button");
+    btn.setAttribute("aria-pressed", "true");
+    fetch(`/api/timedtext?v=fixture&lang=${v.languageCode}&pot=fixture-token`);
+  };
+  document.querySelector(".ytp-subtitles-button").addEventListener("click", (e) => {
+    const b = e.currentTarget; b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+  });
+</script>
+</body>
+</html>

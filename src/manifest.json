@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ゆる読（yurudoku）",
   "short_name": "ゆる読",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "ニュースレターやブログを、読み上げ・文字の大きさ・書体・背景色を変えて「ゆるく」読めるようにします。",
   "minimum_chrome_version": "105",
   "action": {

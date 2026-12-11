@@ -1,18 +1,24 @@
+import { isYouTubeWatch } from "./lib/youtube";
 import { ReaderOverlay } from "./ui/overlay";
+import { YouTubePanel } from "./ui/youtube-panel";
+
+interface Toggleable {
+  toggle(): Promise<void>;
+}
 
 declare global {
   interface Window {
-    __yurudoku?: ReaderOverlay;
+    __yurudoku?: Toggleable;
+    __yurudokuYouTube?: Toggleable;
   }
 }
 
 // ツールバーのボタン（または Alt+Shift+Y）を押すたびにこのファイルが差し込まれる。
-// 2回目以降は開いている画面を閉じる。
-const existing = window.__yurudoku;
-if (existing) {
-  void existing.toggle();
+// YouTube の動画ページでは字幕パネル、それ以外では記事のゆる読モードを開く・閉じる。
+if (isYouTubeWatch(location)) {
+  window.__yurudokuYouTube ??= new YouTubePanel();
+  void window.__yurudokuYouTube.toggle();
 } else {
-  const overlay = new ReaderOverlay();
-  window.__yurudoku = overlay;
-  void overlay.open();
+  window.__yurudoku ??= new ReaderOverlay();
+  void window.__yurudoku.toggle();
 }
