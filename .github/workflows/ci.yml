@@ -10,9 +10,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 は Ubuntu 26.04 に未対応なので 24.04 に固定する
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun test
@@ -20,7 +21,7 @@ jobs:
       - run: bun run build
 
       # アクセシビリティ検査（axe-core＋キーボード・拡大・文字間隔）
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install Playwright and Japanese fonts
@@ -29,8 +30,9 @@ jobs:
           python -m playwright install --with-deps chromium
           sudo apt-get install -y fonts-noto-cjk
       - run: python scripts/a11y.py --out a11y-screenshots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: a11y-screenshots
           path: a11y-screenshots/
+          if-no-files-found: ignore
