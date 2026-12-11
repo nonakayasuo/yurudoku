@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cueIndexAt, formatTime, groupParagraphs, isYouTubeWatch, parseJson3 } from "../src/lib/youtube";
+import { cueIndexAt, cuesFrom, formatTime, groupParagraphs, isYouTubeWatch, parseJson3 } from "../src/lib/youtube";
 
 // json3 形式の構造だけをまねた架空の字幕
 const JSON3 = {
@@ -53,4 +53,12 @@ test("isYouTubeWatch", () => {
   expect(isYouTubeWatch({ hostname: "m.youtube.com", pathname: "/watch" })).toBe(true);
   expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/" })).toBe(false);
   expect(isYouTubeWatch({ hostname: "notyoutube.com", pathname: "/watch" })).toBe(false);
+});
+
+test("cuesFrom は理由つきで失敗を伝える", () => {
+  const base = { tracks: [], lang: "ja", url: "u", videoId: "v" };
+  expect(cuesFrom({ ...base, body: JSON.stringify(JSON3) })).toHaveLength(4);
+  expect(cuesFrom({ ...base, body: "" })).toEqual([]);
+  expect(() => cuesFrom({ ...base, error: "だめ" })).toThrow("だめ");
+  expect(() => cuesFrom({ ...base, body: "<html>" })).toThrow("形式が想定と違います");
 });

@@ -21,7 +21,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       func: captionInfoInPage,
       args: [typeof message.lang === "string" ? message.lang : null],
     })
-    .then(([result]) => sendResponse(result?.result ?? { tracks: [], lang: null, url: null, videoId: null }))
-    .catch(() => sendResponse({ tracks: [], lang: null, url: null, videoId: null }));
+    .then(([result]) =>
+      sendResponse(
+        result?.result ?? { tracks: [], lang: null, url: null, videoId: null, error: "動画ページから返事がありません" },
+      ),
+    )
+    .catch((e) =>
+      sendResponse({ tracks: [], lang: null, url: null, videoId: null, error: `動画ページで字幕を調べられません（${String(e)}）` }),
+    );
   return true; // sendResponse を非同期で呼ぶ
 });

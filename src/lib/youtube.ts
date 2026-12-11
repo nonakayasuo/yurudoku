@@ -19,6 +19,10 @@ export interface CaptionInfo {
   /** プレーヤーが字幕を取りにいった URL（取れなければ null） */
   url: string | null;
   videoId: string | null;
+  /** 字幕データ（json3 形式の文字列）。ページの中で取る */
+  body?: string;
+  /** 取れなかったときの理由（画面に出す） */
+  error?: string;
 }
 
 export function isYouTubeWatch(loc: Pick<Location, "hostname" | "pathname">): boolean {
@@ -32,6 +36,7 @@ export function isYouTubeWatch(loc: Pick<Location, "hostname" | "pathname">): bo
  * 字幕の土台の URL（captionTracks[].baseUrl）を直接取りにいっても、いまの YouTube は中身を返さない。
  * プレーヤー自身に字幕を読み込ませ、そのとき使った URL（必要な付加情報つき）をあとで読み直す。
  * 字幕を表示していなかった場合は、取り終えたら元に戻す。
+ * 字幕データもページの中で取る（拡張の側から取りにいくと、うまくいかないことがある）。
  */
 export async function captionInfoInPage(lang: string | null): Promise<CaptionInfo> {
   type Player = HTMLElement & {
@@ -60,7 +65,12 @@ export async function captionInfoInPage(lang: string | null): Promise<CaptionInf
     performance
       .getEntriesByType("resource")
       .map((e) => e.name)
-      .filter((n) => n.includes("/api/timedtext") && new URL(n).searchParams.get("lang") === pick.lang)
+      .filter((n) => {
+        if (!n.includes("/api/timedtext")) return false;
+        const q = new URL(n).searchParams;
+        // 前に見ていた動画の字幕を拾わないよう、動画も確かめる
+        return q.get("lang") === pick.lang && (!videoId || q.get("v") === videoId);
+      })
       .at(-1) ?? null;
 
   let url = find();
@@ -77,7 +87,17 @@ export async function captionInfoInPage(lang: string | null): Promise<CaptionInf
     }
     if (!wasOn && button?.getAttribute("aria-pressed") === "true") (button as HTMLElement).click();
   }
-  return { tracks, lang: pick.lang, url, videoId };
+  if (!url) return { tracks, lang: pick.lang, url, videoId, error: "プレーヤーが字幕を読み込みませんでした" };
+  try {
+    const u = new URL(url, location.href);
+    u.searchParams.set("fmt", "json3");
+    const res = await fetch(u.href, { credentials: "include" });
+    const body = await res.text();
+    if (!res.ok) return { tracks, lang: pick.lang, url, videoId, error: `字幕データの取得に失敗しました（${res.status}）` };
+    return { tracks, lang: pick.lang, url, videoId, body };
+  } catch (e) {
+    return { tracks, lang: pick.lang, url, videoId, error: `字幕データの取得に失敗しました（${String(e)}）` };
+  }
 }
 
 /** 字幕データ（json3 形式）を字幕の行に分ける */
@@ -152,17 +172,25 @@ export function formatTime(ms: number): string {
 export async function getCaptionInfo(lang: string | null): Promise<CaptionInfo> {
   const runtime = (globalThis as { chrome?: typeof chrome }).chrome?.runtime;
   if (runtime?.id && typeof runtime.sendMessage === "function") {
-    return (await runtime.sendMessage({ type: "yurudoku:yt-captions", lang })) as CaptionInfo;
+    let info: CaptionInfo | undefined;
+    try {
+      info = (await runtime.sendMessage({ type: "yurudoku:yt-captions", lang })) as CaptionInfo | undefined;
+    } catch (e) {
+      throw new Error(`拡張機能の裏側と通信できません。chrome://extensions でゆる読を再読み込みしてください（${String(e)}）`);
+    }
+    if (!info) throw new Error("拡張機能の裏側から返事がありません。chrome://extensions でゆる読を再読み込みしてください");
+    return info;
   }
   return captionInfoInPage(lang);
 }
 
-export async function loadCues(info: CaptionInfo): Promise<Cue[]> {
-  if (!info.url) return [];
-  const url = new URL(info.url);
-  url.searchParams.set("fmt", "json3");
-  const res = await fetch(url, { credentials: "include" });
-  const text = await res.text();
-  if (!res.ok || !text) return [];
-  return parseJson3(JSON.parse(text));
+/** 取ってきた字幕データを行に分ける。中身が壊れていたら理由つきで投げる */
+export function cuesFrom(info: CaptionInfo): Cue[] {
+  if (info.error) throw new Error(info.error);
+  if (!info.body) return [];
+  try {
+    return parseJson3(JSON.parse(info.body));
+  } catch {
+    throw new Error(`字幕データの形式が想定と違います（先頭：${info.body.slice(0, 40)}）`);
+  }
 }

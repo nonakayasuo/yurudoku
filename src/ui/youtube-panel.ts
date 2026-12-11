@@ -6,7 +6,7 @@ import {
   formatTime,
   getCaptionInfo,
   groupParagraphs,
-  loadCues,
+  cuesFrom,
   type CaptionInfo,
   type Cue,
 } from "../lib/youtube";
@@ -146,18 +146,21 @@ export class YouTubePanel {
     try {
       info = await getCaptionInfo(lang);
       if (run !== this.loadRun) return;
-      cues = await loadCues(info);
-    } catch {
-      if (run === this.loadRun) this.message("字幕を読み込めませんでした。ページを再読み込みしてから、もう一度お試しください。");
+      this.info = info;
+      this.fillTracks(info);
+      if (!info.tracks.length && !info.error) {
+        this.message("この動画には字幕がありません。");
+        return;
+      }
+      cues = cuesFrom(info);
+    } catch (e) {
+      if (run !== this.loadRun) return;
+      const reason = e instanceof Error ? e.message : String(e);
+      console.warn("ゆる読: 字幕を読み込めませんでした", e);
+      this.message(`字幕を読み込めませんでした。理由：${reason}`);
       return;
     }
     if (run !== this.loadRun || !this.list) return;
-    this.info = info;
-    this.fillTracks(info);
-    if (!info.tracks.length) {
-      this.message("この動画には字幕がありません。");
-      return;
-    }
     if (!cues.length) {
       this.message("字幕を取得できませんでした。動画を再生してから、もう一度ゆる読を開いてください。");
       return;
