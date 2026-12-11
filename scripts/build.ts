@@ -3,7 +3,7 @@
  *   bun run build          一度だけ
  *   bun run watch          src を見張って作り直す
  */
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { watch } from "node:fs";
 import { join } from "node:path";
 
@@ -25,8 +25,48 @@ async function build(): Promise<boolean> {
     return false;
   }
   await cp(join(root, "src/manifest.json"), join(dist, "manifest.json"));
+  await copyFonts();
+  await cp(join(root, "node_modules/@patdx/kuromoji/dict"), join(dist, "dict"), { recursive: true });
   console.log(`built → ${dist}`);
   return true;
+}
+
+/** 同梱する書体（fontsource の分割済み woff2）。id は src/lib/settings.ts の FontId */
+const FONT_SOURCES = [
+  { id: "ud", family: "Yurudoku BIZ UDPGothic", pkg: "@fontsource/biz-udpgothic", weights: { "400": "400", "700": "700" } },
+  // Klee One は 400 と 600 だけなので、600 を太字（700）にも使う
+  { id: "kyokasho", family: "Yurudoku Klee One", pkg: "@fontsource/klee-one", weights: { "400": "400", "600": "600 900" } },
+];
+
+/** fontsource の CSS から分割ファイルと unicode-range を読み取り、dist/fonts に manifest と一緒に置く */
+async function copyFonts(): Promise<void> {
+  const outDir = join(dist, "fonts");
+  await mkdir(outDir, { recursive: true });
+  const manifest: Record<string, { family: string; faces: unknown[] }> = {};
+  for (const src of FONT_SOURCES) {
+    const faces: unknown[] = [];
+    for (const [cssWeight, weight] of Object.entries(src.weights)) {
+      const css = await readFile(join(root, "node_modules", src.pkg, `${cssWeight}.css`), "utf8");
+      for (const block of css.split("@font-face").slice(1)) {
+        const file = block.match(/url\(\.\/files\/([^)]+\.woff2)\)/)?.[1];
+        const range = block.match(/unicode-range:\s*([^;]+);/)?.[1]?.trim();
+        if (!file || !range) continue;
+        await cp(join(root, "node_modules", src.pkg, "files", file), join(outDir, file));
+        faces.push({ file: `fonts/${file}`, weight, unicodeRange: range, ranges: parseRanges(range) });
+      }
+    }
+    manifest[src.id] = { family: src.family, faces };
+  }
+  await writeFile(join(outDir, "manifest.json"), JSON.stringify(manifest));
+}
+
+function parseRanges(range: string): [number, number][] {
+  return range.split(",").map((part) => {
+    const [a, b] = part.trim().replace(/^U\+/i, "").split("-");
+    const start = Number.parseInt(a!.replace(/\?/g, "0"), 16);
+    const end = Number.parseInt((b ?? a!).replace(/\?/g, "F"), 16);
+    return [start, end];
+  });
 }
 
 const ok = await build();

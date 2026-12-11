@@ -14,7 +14,10 @@
     "dev": "bun scripts/build.ts && python3 scripts/dev.py"
   },
   "dependencies": {
-    "@mozilla/readability": "^0.6.0"
+    "@fontsource/biz-udpgothic": "^5.3.1",
+    "@fontsource/klee-one": "^5.3.2",
+    "@mozilla/readability": "^0.6.0",
+    "@patdx/kuromoji": "^1.0.4"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.0.0",

@@ -1,4 +1,5 @@
 import { extract, type Extracted } from "../lib/extract";
+import { loadFontFor } from "../lib/fonts";
 import { collectItems, type ReadItem } from "../lib/items";
 import { loadProgress, progressKey, saveProgress } from "../lib/progress";
 import { readingMinutes } from "../lib/sentences";
@@ -100,6 +101,7 @@ export class ReaderOverlay {
     if (extracted) this.renderArticle(extracted);
     else this.renderEmpty();
     this.applySettings();
+    this.loadFont();
     // 読み上げソフトが記事のタイトルから読み始めるように、見出しにフォーカスを置く
     (shadow.querySelector<HTMLElement>("article h1") ?? dialog).focus();
   }
@@ -356,7 +358,13 @@ export class ReaderOverlay {
     if (patch.rate !== undefined) this.speaker?.setRate(patch.rate);
     if (patch.voice !== undefined) this.speaker?.setVoice(patch.voice);
     if (patch.view !== undefined) this.applyView();
+    if (patch.font !== undefined) this.loadFont();
     void saveSettings(this.settings);
+  }
+
+  /** 同梱の書体のうち、この画面で使う文字の分だけを読み込む */
+  private loadFont(): void {
+    if (this.dialog) void loadFontFor(this.settings.font, this.dialog.textContent ?? "");
   }
 
   private applySettings = (): void => {

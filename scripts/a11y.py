@@ -28,6 +28,9 @@ from playwright.sync_api import Page, sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 ARTICLE_URL = "https://demo.theletter.jp/posts/a11y-fixture"
 EMPTY_URL = "https://example.org/no-article"
+# 同梱ファイル（書体・辞書）は dist から配る。拡張の外なので content.js にこの場所を教える
+ASSET_BASE = "https://yurudoku-assets.test/"
+MIME = {".woff2": "font/woff2", ".json": "application/json", ".gz": "application/octet-stream"}
 WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
 CONTENT = (ROOT / "dist" / "content.js").read_text()
@@ -53,6 +56,12 @@ def new_page(browser, width=1100, height=850) -> Page:
     page = browser.new_page(viewport={"width": width, "height": height}, locale="ja-JP")
     def serve(route):
         url = route.request.url.split("?")[0]
+        if url.startswith(ASSET_BASE):
+            path = ROOT / "dist" / url[len(ASSET_BASE):]
+            if not path.is_file():
+                return route.fulfill(status=404, body="")
+            return route.fulfill(status=200, body=path.read_bytes(),
+                                 content_type=MIME.get(path.suffix, "application/octet-stream"))
         if url.endswith(".svg"):
             fill = "#ccd" if "blue" in url else "#dcc"
             svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='600' height='160'><rect width='600' height='160' fill='{fill}'/></svg>"
@@ -70,6 +79,7 @@ def open_reader(page: Page, url=ARTICLE_URL, settings: dict | None = None) -> No
     page.goto(url)
     if settings is not None:
         page.evaluate("s => localStorage.setItem('yurudoku:settings', JSON.stringify(s))", settings)
+    page.evaluate("b => { window.__YURUDOKU_ASSET_BASE__ = b }", ASSET_BASE)
     page.evaluate(CONTENT)
     page.wait_for_selector("yurudoku-reader")
     page.wait_for_timeout(300)
@@ -267,6 +277,28 @@ def main() -> int:
         open_reader(page, EMPTY_URL)
         run_axe(page, "本文なし")
         page.close()
+
+        print("■ 同梱の書体")
+        for font_id, family in [("ud", "Yurudoku BIZ UDPGothic"), ("kyokasho", "Yurudoku Klee One")]:
+            page = new_page(browser)
+            open_reader(page, settings={"font": font_id})
+            page.wait_for_timeout(1500)
+            info = page.evaluate(
+                """(family) => {
+                  const faces = [...document.fonts].filter(f => f.family.replace(/"/g, '') === family);
+                  const h1 = document.querySelector('yurudoku-reader').shadowRoot.querySelector('article h1');
+                  return { faces: faces.length, loaded: faces.filter(f => f.status === 'loaded').length,
+                           usable: document.fonts.check(`20px "${family}"`, h1.textContent) };
+                }""",
+                family,
+            )
+            if out:
+                page.screenshot(path=str(out / f"font-{font_id}.png"))
+            if info["loaded"] and info["usable"]:
+                ok(f"[書体:{font_id}] {family} を {info['loaded']} 個の分割ファイルから読み込んだ")
+            else:
+                fail(f"[書体:{font_id}] {family} が使えない {info}")
+            page.close()
 
         print("■ キーボード・フォーカス・押せる大きさ")
         page = new_page(browser)

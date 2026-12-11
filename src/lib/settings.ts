@@ -38,11 +38,13 @@ export const DEFAULT_SETTINGS: Settings = {
 export const FONTS: Record<FontId, { label: string; stack: string }> = {
   ud: {
     label: "UDゴシック",
-    stack: '"BIZ UDPGothic","BIZ UDPゴシック","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif',
+    // 同梱の BIZ UDPゴシック（src/lib/fonts.ts で読み込む）を先に使う
+    stack: '"Yurudoku BIZ UDPGothic","BIZ UDPGothic","BIZ UDPゴシック","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif',
   },
   kyokasho: {
     label: "教科書体",
-    stack: '"UD Digi Kyokasho NK-R","UDデジタル教科書体 NK-R","UD Digi Kyokasho N-R","Hiragino Mincho ProN","Yu Mincho",serif',
+    // Windows の UD デジタル教科書体があればそれを、なければ同梱の Klee One を使う
+    stack: '"UD Digi Kyokasho NK-R","UDデジタル教科書体 NK-R","UD Digi Kyokasho N-R","Yurudoku Klee One","Hiragino Mincho ProN","Yu Mincho",serif',
   },
   gothic: {
     label: "ゴシック",

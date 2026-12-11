@@ -5,7 +5,10 @@
     "": {
       "name": "yurudoku",
       "dependencies": {
+        "@fontsource/biz-udpgothic": "^5.3.1",
+        "@fontsource/klee-one": "^5.3.2",
         "@mozilla/readability": "^0.6.0",
+        "@patdx/kuromoji": "^1.0.4",
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "^20.0.0",
@@ -17,9 +20,15 @@
     },
   },
   "packages": {
+    "@fontsource/biz-udpgothic": ["@fontsource/biz-udpgothic@5.3.1", "", {}, "sha512-Qfsd4rL0pluMdbNMf/hgdosMi+QNnuwMQNuH323oi7n6v6uqJenD6dZ9F6rfd9B8ak/e2h3ocNqrE6nAu4iUcA=="],
+
+    "@fontsource/klee-one": ["@fontsource/klee-one@5.3.2", "", {}, "sha512-YdLqyxH9u84kdFD4juuz3LlHCFIKGjPkLPOYID2+emWkMPCjIueTC1xDlB+aSUAS34Ecj5Pb4udYNaJ8M61suA=="],
+
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@20.14.6", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^20.14.6" } }, "sha512-Xd2FwCdm0cAZ+EG0upp69tpxBT9jtvVxaZv1lnbgWsNaZyEuPs0PojYgvCmtQ1RRdRCYCyWTeLjn3Z0aSxDchA=="],
 
     "@mozilla/readability": ["@mozilla/readability@0.6.0", "", {}, "sha512-juG5VWh4qAivzTAeMzvY9xs9HY5rAcr2E4I7tiSSCokRFi7XIZCAu92ZkSTsIj1OPceCifL3cpfteP3pDT9/QQ=="],
+
+    "@patdx/kuromoji": ["@patdx/kuromoji@1.0.4", "", {}, "sha512-RyDyFh33XLxbsANNnai2h9LyR8AS1NCkqbO8Ts836g8cCb9XPBHQgzFjkja6PSGH8SKMaPUISIft7l9NUkm2PQ=="],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
