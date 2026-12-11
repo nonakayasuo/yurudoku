@@ -26,6 +26,8 @@ async function build(): Promise<boolean> {
   }
   await cp(join(root, "src/manifest.json"), join(dist, "manifest.json"));
   await copyFonts();
+  await cp(join(root, "THIRD_PARTY_NOTICES.md"), join(dist, "THIRD_PARTY_NOTICES.md"));
+  await cp(join(root, "LICENSE"), join(dist, "LICENSE"));
   await cp(join(root, "node_modules/@patdx/kuromoji/dict"), join(dist, "dict"), { recursive: true });
   console.log(`built → ${dist}`);
   return true;

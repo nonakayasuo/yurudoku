@@ -11,7 +11,8 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "a11y": "bun scripts/build.ts && python3 scripts/a11y.py",
-    "dev": "bun scripts/build.ts && python3 scripts/dev.py"
+    "dev": "bun scripts/build.ts && python3 scripts/dev.py",
+    "ai-scan": "bun scripts/build.ts && bun scripts/ai-scan.ts"
   },
   "dependencies": {
     "@fontsource/biz-udpgothic": "^5.3.1",
