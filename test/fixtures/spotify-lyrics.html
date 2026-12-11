@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>見本の曲 • 見本の歌手</title>
+<style>
+  body { margin: 0; background: #121212; color: #fff; font-family: sans-serif; }
+  header { height: 64px; } footer { position: fixed; bottom: 0; left: 0; right: 0; height: 90px; background: #000; }
+  .lyrics { --lyrics-color-active: rgba(255, 255, 255, 1); --lyrics-color-inactive: rgba(145, 214, 255, 1);
+            --lyrics-color-passed: rgba(255, 255, 255, 1); background: #003464; padding: 24px; font-size: 28px; }
+  .lyrics [data-testid="lyrics-line"] { color: var(--lyrics-color-inactive); cursor: pointer; }
+  .lyrics [data-testid="lyrics-line"].passed { color: var(--lyrics-color-passed); }
+  .lyrics [data-testid="lyrics-line"].active { color: var(--lyrics-color-active); }
+</style>
+</head>
+<body>
+<!-- Spotify の Web プレーヤーのうち、ゆる読が使う部分だけをまねた架空のページ（検査用）。歌詞は架空のもの -->
+<header><a href="/" style="color:#fff">ホーム</a></header>
+<main id="main"><p>見本の曲</p></main>
+<footer><button data-testid="lyrics-button" aria-pressed="false" aria-label="歌詞">歌詞</button></footer>
+<script>
+  const LYRICS = [
+    "朝の光が窓をたたく", "まだ眠い目をこすって", "今日の予定を数えてみる", "",
+    "駅までの道を歩けば", "季節の匂いがしている", "♪",
+    "遠くの空に雲が流れ", "小さな約束を思い出す", "♪",
+  ];
+  let active = -1;
+  function paint() {
+    document.querySelectorAll('[data-testid="lyrics-line"]').forEach((l, i) => {
+      l.className = i < active ? "passed" : i === active ? "active" : "";
+    });
+  }
+  window.__setActive = (i) => { active = i; paint(); };
+  window.__lyricsLines = () => LYRICS;
+  const button = document.querySelector('[data-testid="lyrics-button"]');
+  button.addEventListener("click", () => {
+    const open = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", String(open));
+    const main = document.getElementById("main");
+    if (!open) { main.replaceChildren(Object.assign(document.createElement("p"), { textContent: "見本の曲" })); return; }
+    // 本物と同じく、少し遅れて歌詞画面が出る
+    setTimeout(() => {
+      const box = document.createElement("div");
+      box.className = "lyrics";
+      LYRICS.forEach((text, i) => {
+        const line = document.createElement("div");
+        line.dataset.testid = "lyrics-line";
+        line.dir = "auto";
+        line.textContent = text;
+        line.addEventListener("click", () => window.__setActive(i)); // 行をクリックするとそこへ移動する
+        box.append(line);
+      });
+      main.replaceChildren(box);
+      paint();
+    }, 300);
+  });
+</script>
+</body>
+</html>

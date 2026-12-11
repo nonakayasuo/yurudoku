@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ARTICLE_URL = "https://demo.theletter.jp/posts/a11y-fixture"
 EMPTY_URL = "https://example.org/no-article"
 YOUTUBE_URL = "https://www.youtube.com/watch?v=fixture"
+SPOTIFY_URL = "https://open.spotify.com/track/fixture"
 # 同梱ファイル（書体・辞書）は dist から配る。拡張の外なので content.js にこの場所を教える
 ASSET_BASE = "https://yurudoku-assets.test/"
 MIME = {".woff2": "font/woff2", ".json": "application/json", ".gz": "application/octet-stream"}
@@ -40,6 +41,7 @@ FIXTURES = {
     ARTICLE_URL: (ROOT / "test" / "fixtures" / "theletter-article.html").read_text(),
     EMPTY_URL: (ROOT / "test" / "fixtures" / "no-article.html").read_text(),
     "https://www.youtube.com/watch": (ROOT / "test" / "fixtures" / "youtube-watch.html").read_text(),
+    SPOTIFY_URL: (ROOT / "test" / "fixtures" / "spotify-lyrics.html").read_text(),
 }
 
 # 架空の字幕（json3 形式）。10秒ごとに区切りのある 30 行
@@ -233,6 +235,60 @@ def check_youtube(browser, out: Path | None) -> None:
             page.wait_for_timeout(200)
             gone = page.evaluate("() => !document.querySelector('yurudoku-captions')")
             ok("[YouTube] パネルの中で Esc を押すと閉じる") if gone else fail("[YouTube] Esc で閉じない")
+        page.close()
+
+
+def check_spotify(browser, out: Path | None) -> None:
+    panel = "yurudoku-captions"
+    shadow = "document.querySelector('yurudoku-captions').shadowRoot"
+    for theme in ["light", "dark", "contrast"]:
+        page = new_page(browser, 1280, 800)
+        open_reader(page, SPOTIFY_URL, settings={"theme": theme, "ruby": 0 if theme == "light" else -1})
+        try:
+            page.wait_for_selector(f"{panel} >> .cue", timeout=15000)
+        except Exception:  # noqa: BLE001
+            fail(f"[Spotify:{theme}] 歌詞が表示されない: {page.locator(panel).text_content()}")
+            page.close()
+            continue
+        if theme == "light":
+            page.wait_for_selector(f"{panel} >> rt", timeout=20000)
+        page.evaluate(AXE)
+        v = page.evaluate(
+            """async (tags) => (await axe.run({ include: [['yurudoku-captions']] }, { runOnly: { type: 'tag', values: tags } })).violations.map(v => v.id + ' ' + v.nodes.slice(0, 2).map(n => n.target).join(','))""",
+            WCAG_TAGS,
+        )
+        ok(f"[axe:Spotify:{theme}] WCAG 違反なし") if not v else fail(f"[axe:Spotify:{theme}] {v}")
+        if theme == "light":
+            info = page.evaluate(f"""() => {{
+              const r = {shadow};
+              return {{ cues: r.querySelectorAll('.cue').length, paras: r.querySelectorAll('.para').length,
+                        heading: r.querySelector('h2').textContent, trackHidden: r.querySelector('.panel label').hidden,
+                        lyricsOpen: document.querySelector('[data-testid="lyrics-button"]').getAttribute('aria-pressed'),
+                        ruby: r.querySelectorAll('rt').length }};
+            }}""")
+            good = info["cues"] == 7 and info["paras"] == 3 and info["lyricsOpen"] == "true" and info["trackHidden"]
+            ok(f"[Spotify] 歌詞画面を開いて {info['cues']} 行・{info['paras']} 段落、ルビ {info['ruby']} 個（{info['heading']}）") if good else fail(f"[Spotify] 読み込みがおかしい {info}")
+            # 曲が進む → いまの行に色が付く（「♪」の行では手前の行のまま）
+            page.evaluate("() => window.__setActive(4)")
+            page.wait_for_timeout(500)
+            cur = page.evaluate(f"() => {{ const r = {shadow}; return [r.querySelector('.cue.current')?.dataset.i, r.querySelector('.now').textContent.replace(/[ぁ-ん]+(?=[^ぁ-ん]|$)/g, s => s)]; }}")
+            page.evaluate("() => window.__setActive(6)")
+            page.wait_for_timeout(500)
+            cur2 = page.evaluate(f"() => {shadow}.querySelector('.cue.current')?.dataset.i")
+            ok(f"[Spotify] 5 行目で {cur[0]} 番目に色、♪ の行では {cur2} 番目のまま") if cur[0] == "3" and cur2 == "4" else fail(f"[Spotify] 同期がおかしい {cur} {cur2}")
+            # 段落の「ここから」→ 元の行をクリックして移動を頼む
+            page.locator(f"{panel} >> .time").nth(2).click()
+            page.wait_for_timeout(500)
+            cur3 = page.evaluate(f"() => {shadow}.querySelector('.cue.current')?.dataset.i")
+            label = page.locator(f"{panel} >> .time").nth(2).get_attribute("aria-label")
+            ok(f"[Spotify] 「ここから」で 3 段落目へ（{label}）") if cur3 == "5" else fail(f"[Spotify] ここからが効かない {cur3}")
+            if out:
+                page.screenshot(path=str(out / "spotify.png"))
+            page.locator(f"{panel} >> .time").first.focus()
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
+            st = page.evaluate("() => [!document.querySelector('yurudoku-captions'), document.querySelector('[data-testid=\"lyrics-button\"]').getAttribute('aria-pressed')]")
+            ok("[Spotify] Esc で閉じ、開いた歌詞画面も元に戻す") if st == [True, "false"] else fail(f"[Spotify] 閉じ方がおかしい {st}")
         page.close()
 
 
@@ -435,6 +491,9 @@ def main() -> int:
 
         print("■ YouTube の字幕パネル")
         check_youtube(browser, out)
+
+        print("■ Spotify の歌詞パネル")
+        check_spotify(browser, out)
 
         print("■ キーボード・フォーカス・押せる大きさ")
         page = new_page(browser)

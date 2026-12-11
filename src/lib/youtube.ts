@@ -194,3 +194,45 @@ export function cuesFrom(info: CaptionInfo): Cue[] {
     throw new Error(`字幕データの形式が想定と違います（先頭：${info.body.slice(0, 40)}）`);
   }
 }
+
+/** YouTube の動画ページの字幕 */
+export function youtubeSource(): import("./caption-source").CaptionSource {
+  let cues: Cue[] = [];
+  const video = () => document.querySelector<HTMLVideoElement>("#movie_player video, video");
+  return {
+    noun: "字幕",
+    site: "youtube",
+    async load(track) {
+      const info = await getCaptionInfo(track);
+      const tracks = info.tracks.map((t) => ({ id: t.lang, name: t.name }));
+      const base = { tracks, track: info.lang, lines: [] as string[], paras: [] as number[][] };
+      cues = [];
+      if (!info.tracks.length && !info.error) return { ...base, empty: "この動画には字幕がありません。" };
+      cues = cuesFrom(info);
+      if (!cues.length) return { ...base, empty: "字幕を取得できませんでした。動画を再生してから、もう一度ゆる読を開いてください。" };
+      return { ...base, lines: cues.map((c) => c.text), paras: groupParagraphs(cues) };
+    },
+    current: () => cueIndexAt(cues, (video()?.currentTime ?? 0) * 1000),
+    watch({ tick, reload, close }) {
+      const v = video();
+      v?.addEventListener("timeupdate", tick);
+      v?.addEventListener("seeked", tick);
+      const onNavigate = () => (location.pathname === "/watch" ? reload() : close());
+      document.addEventListener("yt-navigate-finish", onNavigate);
+      return () => {
+        v?.removeEventListener("timeupdate", tick);
+        v?.removeEventListener("seeked", tick);
+        document.removeEventListener("yt-navigate-finish", onNavigate);
+      };
+    },
+    seek(i) {
+      const v = video();
+      const cue = cues[i];
+      if (v && cue) v.currentTime = cue.start / 1000;
+    },
+    paraButton(i) {
+      const t = formatTime(cues[i]?.start ?? 0);
+      return { text: t, label: `${t} から再生` };
+    },
+  };
+}

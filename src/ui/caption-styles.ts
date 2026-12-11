@@ -1,7 +1,7 @@
 import { THEME_COLORS, themeVars } from "./styles";
 
-/** YouTube の字幕パネル。動画を隠さないよう、右側（狭い画面では下側）に置く */
-export const YOUTUBE_STYLES = /* css */ `
+/** 字幕・歌詞パネル。動画や再生画面を隠さないよう、右側（狭い画面では下側）に置く */
+export const CAPTION_STYLES = /* css */ `
 :host {
   all: initial; position: fixed; z-index: 2147483646; display: block;
   top: 56px; right: 0; bottom: 0; width: min(440px, 100vw);
@@ -17,6 +17,13 @@ export const YOUTUBE_STYLES = /* css */ `
   :host([data-compact]) { top: auto; bottom: 0; }
 }
 .list[hidden] { display: none; }
+/* Spotify は上に検索バー、下に再生バーがあるので、そのあいだに置く */
+:host([data-site="spotify"]) { top: 64px; bottom: 96px; }
+@media (max-width: 1000px) {
+  :host([data-site="spotify"]) { top: auto; bottom: 96px; height: 40vh; }
+  :host([data-site="spotify"][data-compact]) { height: auto; }
+}
+:host([data-site="spotify"][data-fullscreen]) { top: 0; bottom: 0; }
 .yp { max-height: 100%; }
 
 .yp {
@@ -35,7 +42,7 @@ export const YOUTUBE_STYLES = /* css */ `
   padding: .5rem .75rem; background: var(--bar); border-bottom: 1px solid var(--border);
   font: 14px/1.4 system-ui, -apple-system, "Hiragino Sans", sans-serif; letter-spacing: 0;
 }
-.panel[hidden], .follow[hidden] { display: none; }
+.panel[hidden], .follow[hidden], .panel label[hidden] { display: none; }
 .head h2 { margin: 0 auto 0 0; font-size: 16px; }
 .head h2:focus { outline: none; }
 .head label, .panel label { display: inline-flex; gap: .25rem; align-items: center; }
@@ -56,7 +63,7 @@ button[aria-expanded="true"] { background: var(--fg); color: var(--bg); }
   font-size: calc(var(--fs) * 1.25); line-height: 1.7; letter-spacing: var(--ls);
   line-break: strict; overflow-wrap: anywhere;
 }
-.now:empty::before { content: "（字幕はまだありません）"; color: var(--muted); font-size: .7em; }
+.now:empty::before { content: attr(data-empty); color: var(--muted); font-size: .7em; }
 
 .list {
   flex: 1; overflow: auto; padding: .75rem 1rem 3rem;

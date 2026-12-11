@@ -1,25 +1,17 @@
+import type { CaptionSource, SourceContent } from "../lib/caption-source";
 import { loadFontFor } from "../lib/fonts";
 import { applyRuby, loadTokenizer, RUBY_LEVELS } from "../lib/ruby";
 import { FONTS, loadSettings, saveSettings, THEMES, type FontId, type Settings, type ThemeId } from "../lib/settings";
-import {
-  cueIndexAt,
-  formatTime,
-  getCaptionInfo,
-  groupParagraphs,
-  cuesFrom,
-  type CaptionInfo,
-  type Cue,
-} from "../lib/youtube";
-import { YOUTUBE_STYLES } from "./youtube-styles";
+import { CAPTION_STYLES } from "./caption-styles";
 
 /** 手でスクロールしたあと、自動で追いかけるのを止めておく時間 */
 const FOLLOW_PAUSE_MS = 8000;
 
 /**
- * YouTube の動画ページに出す字幕パネル。
- * 動画を見ながら使うので、記事のゆる読モードと違ってページを inert にしない（モーダルにしない）。
+ * YouTube の字幕・Spotify の歌詞を出すパネル。何を出すかは source で差し替える。
+ * 動画や曲を再生しながら使うので、記事のゆる読モードと違ってページを inert にしない（モーダルにしない）。
  */
-export class YouTubePanel {
+export class CaptionPanel {
   private host?: HTMLElement;
   private shadow?: ShadowRoot;
   private root?: HTMLElement;
@@ -28,19 +20,21 @@ export class YouTubePanel {
   private follow?: HTMLElement;
   private listBtn?: HTMLButtonElement;
   private status?: HTMLElement;
+  private trackLabel?: HTMLLabelElement;
   private trackSelect?: HTMLSelectElement;
   private settings!: Settings;
-  private info?: CaptionInfo;
-  private cues: Cue[] = [];
-  private cueEls: HTMLElement[] = [];
+  private content?: SourceContent;
+  private lineEls: HTMLElement[] = [];
   private current = -1;
   private following = true;
   private followTimer = 0;
-  private video?: HTMLVideoElement;
+  private stopWatching?: () => void;
   private prevFocus: Element | null = null;
   private loadRun = 0;
   private media = matchMedia("(prefers-color-scheme: dark)");
   private contrastMedia = matchMedia("(prefers-contrast: more)");
+
+  constructor(private source: CaptionSource) {}
 
   get isOpen(): boolean {
     return !!this.host;
@@ -53,20 +47,22 @@ export class YouTubePanel {
 
   async open(): Promise<void> {
     if (this.isOpen) return;
+    const noun = this.source.noun;
     this.settings = await loadSettings();
     this.prevFocus = document.activeElement;
 
     const host = document.createElement("yurudoku-captions");
+    host.dataset.site = this.source.site;
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = YOUTUBE_STYLES;
-    const root = el("section", { class: "yp", role: "region", "aria-label": "ゆる読：字幕", lang: "ja" });
+    style.textContent = CAPTION_STYLES;
+    const root = el("section", { class: "yp", role: "region", "aria-label": `ゆる読：${noun}`, lang: "ja" });
     shadow.append(style, root);
     this.host = host;
     this.shadow = shadow;
     this.root = root;
 
-    const heading = el("h2", { tabindex: "-1" }, "ゆる読：字幕");
+    const heading = el("h2", { tabindex: "-1" }, `ゆる読：${noun}`);
     const settingsBtn = iconButton("⚙", "設定", () => {
       const expanded = settingsBtn.getAttribute("aria-expanded") !== "true";
       settingsBtn.setAttribute("aria-expanded", String(expanded));
@@ -75,24 +71,25 @@ export class YouTubePanel {
     settingsBtn.setAttribute("aria-expanded", "false");
     settingsBtn.setAttribute("aria-controls", "yp-settings");
     const closeBtn = button("閉じる", () => this.close());
-    closeBtn.setAttribute("aria-label", "字幕パネルを閉じる（Esc）");
-    const head = el("div", { class: "head" });
-    // 全画面では動画の一部が隠れるので、いまの字幕だけにたためるようにする
+    closeBtn.setAttribute("aria-label", `${noun}パネルを閉じる（Esc）`);
+    // 全画面では動画の一部が隠れるので、いまの行だけにたためるようにする
     const listBtn = button("全文", () => this.setCompact(listBtn.getAttribute("aria-expanded") === "true"));
     listBtn.setAttribute("aria-expanded", "true");
     listBtn.setAttribute("aria-controls", "yp-list");
-    listBtn.setAttribute("aria-label", "字幕の全文を隠す");
+    listBtn.setAttribute("aria-label", `${noun}の全文を隠す`);
     this.listBtn = listBtn;
+    const head = el("div", { class: "head" });
     head.append(heading, listBtn, settingsBtn, closeBtn);
 
-    const panel = el("div", { class: "panel", id: "yp-settings", role: "group", "aria-label": "字幕の設定", hidden: "" });
+    const panel = el("div", { class: "panel", id: "yp-settings", role: "group", "aria-label": `${noun}の設定`, hidden: "" });
     this.trackSelect = el("select", {});
     this.trackSelect.addEventListener("change", () => void this.load(this.trackSelect!.value));
-    const trackLabel = el("label", {});
-    trackLabel.append("字幕", this.trackSelect);
+    this.trackLabel = el("label", {});
+    this.trackLabel.append(noun, this.trackSelect);
+    this.trackLabel.hidden = true;
     const s = this.settings;
     panel.append(
-      trackLabel,
+      this.trackLabel,
       select("文字", [14, 16, 18, 20, 22, 24, 28, 32].map((v) => [String(v), `${v}`]), String(s.fontSize), (v) =>
         this.update({ fontSize: Number(v) }),
       ),
@@ -105,11 +102,11 @@ export class YouTubePanel {
       ),
     );
 
-    // いまの字幕は見た目だけ（読み上げソフトには動画の音声と字幕一覧がある。毎秒の読み上げは邪魔になる）
-    this.now = el("div", { class: "now", "aria-hidden": "true" });
+    // いまの行は見た目だけ（読み上げソフトには元の音声と全文がある。次々に読み上げると邪魔になる）
+    this.now = el("div", { class: "now", "aria-hidden": "true", "data-empty": `（${noun}はまだありません）` });
     this.follow = el("div", { class: "follow", hidden: "" });
     this.follow.append(button("いまの位置に戻る", () => this.resumeFollow()));
-    this.list = el("div", { class: "list", id: "yp-list", role: "region", "aria-label": "字幕の全文" });
+    this.list = el("div", { class: "list", id: "yp-list", role: "region", "aria-label": `${noun}の全文` });
     this.list.addEventListener("wheel", this.pauseFollow, { passive: true });
     this.list.addEventListener("touchmove", this.pauseFollow, { passive: true });
     this.list.addEventListener("keydown", this.pauseFollow);
@@ -120,7 +117,6 @@ export class YouTubePanel {
     (fullscreenHost() ?? document.body).append(host);
     host.toggleAttribute("data-fullscreen", !!fullscreenHost());
     host.addEventListener("keydown", this.onKeydown);
-    document.addEventListener("yt-navigate-finish", this.onNavigate);
     document.addEventListener("fullscreenchange", this.onFullscreen);
     this.media.addEventListener("change", this.applySettings);
     this.contrastMedia.addEventListener("change", this.applySettings);
@@ -132,97 +128,96 @@ export class YouTubePanel {
   close(): void {
     if (!this.host) return;
     this.loadRun++;
-    this.detachVideo();
-    document.removeEventListener("yt-navigate-finish", this.onNavigate);
+    this.stopWatching?.();
+    this.stopWatching = undefined;
+    this.source.dispose?.();
     document.removeEventListener("fullscreenchange", this.onFullscreen);
     this.media.removeEventListener("change", this.applySettings);
     this.contrastMedia.removeEventListener("change", this.applySettings);
     clearTimeout(this.followTimer);
     this.host.remove();
     this.host = this.shadow = this.root = this.list = this.now = this.follow = this.status = undefined;
-    this.cues = [];
-    this.cueEls = [];
+    this.content = undefined;
+    this.lineEls = [];
     this.current = -1;
     if (this.prevFocus instanceof HTMLElement && this.prevFocus.isConnected) this.prevFocus.focus();
   }
 
-  // ---- 字幕の読み込み ----
+  // ---- 読み込み ----
 
-  private async load(lang: string | null): Promise<void> {
+  private async load(track: string | null): Promise<void> {
     const run = ++this.loadRun;
-    this.message("字幕を読み込んでいます…");
-    let info: CaptionInfo;
-    let cues: Cue[] = [];
+    const noun = this.source.noun;
+    this.stopWatching?.();
+    this.stopWatching = undefined;
+    this.message(`${noun}を読み込んでいます…`);
+    let content: SourceContent;
     try {
-      info = await getCaptionInfo(lang);
-      if (run !== this.loadRun) return;
-      this.info = info;
-      this.fillTracks(info);
-      if (!info.tracks.length && !info.error) {
-        this.message("この動画には字幕がありません。");
-        return;
-      }
-      cues = cuesFrom(info);
+      content = await this.source.load(track);
     } catch (e) {
       if (run !== this.loadRun) return;
       const reason = e instanceof Error ? e.message : String(e);
-      console.warn("ゆる読: 字幕を読み込めませんでした", e);
-      this.message(`字幕を読み込めませんでした。理由：${reason}`);
+      console.warn(`ゆる読: ${noun}を読み込めませんでした`, e);
+      this.message(`${noun}を読み込めませんでした。理由：${reason}`);
       return;
     }
     if (run !== this.loadRun || !this.list) return;
-    if (!cues.length) {
-      this.message("字幕を取得できませんでした。動画を再生してから、もう一度ゆる読を開いてください。");
+    this.content = content;
+    this.fillTracks(content);
+    if (!content.lines.length) {
+      this.message(content.empty ?? `${noun}がありません。`);
       return;
     }
-    this.cues = cues;
     await this.render();
     if (run !== this.loadRun) return;
-    this.attachVideo();
-    const track = info.tracks.find((t) => t.lang === info.lang);
-    this.announce(`${track?.name ?? "字幕"}を読み込みました（${cues.length} 行）`);
+    this.stopWatching = this.source.watch({
+      tick: this.sync,
+      reload: () => void this.load(null),
+      close: () => this.close(),
+    });
+    const name = content.tracks.find((t) => t.id === content.track)?.name ?? noun;
+    this.announce(`${name}を読み込みました（${content.lines.length} 行）`);
   }
 
-  private fillTracks(info: CaptionInfo): void {
+  private fillTracks(content: SourceContent): void {
     const sel = this.trackSelect;
-    if (!sel) return;
-    sel.replaceChildren(
-      ...info.tracks.map((t) => {
-        const o = el("option", { value: t.lang }, t.name);
-        return o;
-      }),
-    );
-    if (info.lang) sel.value = info.lang;
-    sel.disabled = info.tracks.length < 2;
+    if (!sel || !this.trackLabel) return;
+    sel.replaceChildren(...content.tracks.map((t) => el("option", { value: t.id }, t.name)));
+    if (content.track) sel.value = content.track;
+    sel.disabled = content.tracks.length < 2;
+    this.trackLabel.hidden = !content.tracks.length;
   }
 
   private message(text: string): void {
     if (!this.list) return;
     this.list.replaceChildren(el("p", { class: "message" }, text));
     if (this.now) this.now.textContent = "";
-    this.cueEls = [];
+    this.lineEls = [];
     this.announce(text);
   }
 
-  /** 字幕の全文を段落にして描く。段落の頭に、そこから再生するボタンを置く */
+  /** 全文を段落にして描く。段落の頭に、そこから再生するボタンを置く */
   private async render(): Promise<void> {
     const list = this.list;
-    if (!list) return;
+    const content = this.content;
+    if (!list || !content) return;
     const frag = document.createDocumentFragment();
-    this.cueEls = [];
-    for (const para of groupParagraphs(this.cues)) {
+    this.lineEls = [];
+    for (const para of content.paras) {
       const p = el("p", { class: "para" });
-      const first = this.cues[para[0]!]!;
-      const time = button(formatTime(first.start), () => this.seek(first.start));
-      time.classList.add("time");
-      time.setAttribute("aria-label", `${formatTime(first.start)} から再生`);
-      time.setAttribute("data-no-ruby", "");
-      p.append(time);
-      for (const i of para) {
-        const span = el("span", { class: "cue", "data-i": String(i) }, this.cues[i]!.text);
-        this.cueEls[i] = span;
+      const first = para[0]!;
+      const { text, label } = this.source.paraButton(first);
+      const jump = button(text, () => this.seek(first));
+      jump.classList.add("time");
+      jump.setAttribute("aria-label", label);
+      jump.setAttribute("data-no-ruby", "");
+      p.append(jump);
+      para.forEach((i, n) => {
+        if (n > 0 && this.source.site === "spotify") p.append(el("br", {}));
+        const span = el("span", { class: "cue", "data-i": String(i) }, content.lines[i]!);
+        this.lineEls[i] = span;
         p.append(span);
-      }
+      });
       frag.append(p);
     }
     list.replaceChildren(frag);
@@ -238,36 +233,20 @@ export class YouTubePanel {
     const tokenize = await loadTokenizer().catch(() => null);
     if (!tokenize || !this.list) return;
     applyRuby(this.list, tokenize, this.settings.ruby);
-    // ルビを付けたので、いまの字幕の表示も作り直す
+    // ルビを付けたので、いまの行の表示も作り直す
     this.current = -1;
     this.sync();
   }
 
-  // ---- 動画との同期 ----
-
-  private attachVideo(): void {
-    this.detachVideo();
-    const video = document.querySelector<HTMLVideoElement>("#movie_player video, video");
-    if (!video) return;
-    this.video = video;
-    video.addEventListener("timeupdate", this.sync);
-    video.addEventListener("seeked", this.sync);
-    this.sync();
-  }
-
-  private detachVideo(): void {
-    this.video?.removeEventListener("timeupdate", this.sync);
-    this.video?.removeEventListener("seeked", this.sync);
-    this.video = undefined;
-  }
+  // ---- 再生との同期 ----
 
   private sync = (): void => {
-    const t = (this.video?.currentTime ?? 0) * 1000;
-    const index = cueIndexAt(this.cues, t);
+    if (!this.lineEls.length) return;
+    const index = this.source.current();
     if (index === this.current) return;
-    this.cueEls[this.current]?.classList.remove("current");
+    this.lineEls[this.current]?.classList.remove("current");
     this.current = index;
-    const el = this.cueEls[index];
+    const el = this.lineEls[index];
     el?.classList.add("current");
     if (this.now) this.now.replaceChildren(...(el ? Array.from(el.cloneNode(true).childNodes) : []));
     if (el && this.following) this.scrollTo(el);
@@ -283,16 +262,17 @@ export class YouTubePanel {
     }
   }
 
-  private seek(ms: number): void {
-    if (!this.video) return;
-    this.video.currentTime = ms / 1000;
+  private seek(index: number): void {
+    this.source.seek(index);
     this.resumeFollow();
+    // 再生位置が動いたら、すぐに表示も合わせる
+    window.setTimeout(this.sync, 50);
   }
 
   private onListClick = (e: Event): void => {
     const cue = (e.target as Element).closest<HTMLElement>(".cue");
     const i = Number(cue?.dataset.i);
-    if (cue && Number.isFinite(i) && this.cues[i]) this.seek(this.cues[i]!.start);
+    if (cue && Number.isFinite(i) && this.content?.lines[i] !== undefined) this.seek(i);
   };
 
   private pauseFollow = (): void => {
@@ -306,7 +286,7 @@ export class YouTubePanel {
     clearTimeout(this.followTimer);
     this.following = true;
     if (this.follow) this.follow.hidden = true;
-    const el = this.cueEls[this.current];
+    const el = this.lineEls[this.current];
     if (el) this.scrollTo(el);
   }
 
@@ -325,19 +305,20 @@ export class YouTubePanel {
     target.append(host);
     if (this.list) this.list.scrollTop = scroll;
     if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-    const el = this.cueEls[this.current];
+    const el = this.lineEls[this.current];
     if (el && this.following) this.scrollTo(el);
   };
 
-  /** 全文をたたんで、いまの字幕だけにする（全画面で動画を広く見たいとき） */
+  /** 全文をたたんで、いまの行だけにする（全画面で動画を広く見たいとき） */
   private setCompact(compact: boolean): void {
     if (!this.host || !this.list || !this.listBtn) return;
+    const noun = this.source.noun;
     this.host.toggleAttribute("data-compact", compact);
     this.list.hidden = compact;
     if (this.follow && compact) this.follow.hidden = true;
     this.listBtn.setAttribute("aria-expanded", String(!compact));
-    this.listBtn.setAttribute("aria-label", compact ? "字幕の全文を表示" : "字幕の全文を隠す");
-    // たたんでいるあいだは、いまの字幕が唯一の表示なので読み上げソフトにも伝える
+    this.listBtn.setAttribute("aria-label", compact ? `${noun}の全文を表示` : `${noun}の全文を隠す`);
+    // たたんでいるあいだは、いまの行が唯一の表示なので読み上げソフトにも伝える
     this.now?.setAttribute("aria-hidden", String(!compact));
     if (this.now) {
       if (compact) {
@@ -351,12 +332,6 @@ export class YouTubePanel {
     if (!compact) this.resumeFollow();
   }
 
-  /** 別の動画に移ったら、その動画の字幕を読み直す */
-  private onNavigate = (): void => {
-    if (location.pathname === "/watch") void this.load(null);
-    else this.close();
-  };
-
   // ---- 設定 ----
 
   private update(patch: Partial<Settings>): void {
@@ -364,7 +339,7 @@ export class YouTubePanel {
     void saveSettings(this.settings);
     this.applySettings();
     if (patch.font !== undefined && this.list) void loadFontFor(this.settings.font, this.list.textContent ?? "");
-    if (patch.ruby !== undefined && this.cues.length) void this.render();
+    if (patch.ruby !== undefined && this.content?.lines.length) void this.render();
   }
 
   private applySettings = (): void => {
