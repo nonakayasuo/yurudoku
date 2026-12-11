@@ -20,6 +20,10 @@
 
 ## 使い方
 
+すぐ試すなら `bun install && bun run dev` で、ゆる読を読み込んだ Chromium が立ち上がります（Python の Playwright が要ります）。
+
+普段の Chrome に入れるとき：
+
 1. ビルドする
 
    ```sh

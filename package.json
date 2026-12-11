@@ -10,7 +10,8 @@
     "watch": "bun scripts/build.ts --watch",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "a11y": "bun scripts/build.ts && python3 scripts/a11y.py"
+    "a11y": "bun scripts/build.ts && python3 scripts/a11y.py",
+    "dev": "bun scripts/build.ts && python3 scripts/dev.py"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0"
