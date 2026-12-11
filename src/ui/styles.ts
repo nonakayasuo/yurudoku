@@ -37,7 +37,9 @@ export const STYLES = /* css */ `
 .row, .panel { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .panel { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--border); }
 .panel[hidden] { display: none; }
-.icon { display: inline-block; margin-right: .35em; }
+.icon { display: inline-block; }
+.icon-before { margin-right: .35em; }
+.icon-after { margin-left: .35em; }
 .icon::before { content: attr(data-icon); content: attr(data-icon) / ""; }
 .bar label { display: inline-flex; gap: .25rem; align-items: center; }
 .bar select, .bar button {
@@ -88,6 +90,22 @@ img.yd-active { outline: 4px solid var(--hl); outline-offset: 4px; }
 }
 .resume button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .25rem .75rem; min-height: 36px; cursor: pointer; }
 .resume[hidden] { display: none; }
+
+.focus {
+  box-sizing: border-box; max-width: var(--w); min-height: 100%; margin: 0 auto; padding: 2rem 1.25rem;
+  display: flex; flex-direction: column; justify-content: center; gap: 1.25rem;
+}
+.focus[hidden] { display: none; }
+.focus-count, .focus-hint { margin: 0; text-align: center; color: var(--muted); font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif; }
+.focus-text { font-size: calc(var(--fs) * 1.4); line-height: var(--lh); letter-spacing: var(--ls); line-break: strict; overflow-wrap: anywhere; }
+.focus-text p { margin: 0; }
+.focus-text img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.focus-text a { color: var(--link); }
+.focus-nav { display: flex; gap: .75rem; justify-content: center; }
+.focus-nav button {
+  font: 16px/1.4 system-ui, -apple-system, "Hiragino Sans", sans-serif; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 8px; padding: .5rem 1.25rem; min-height: 44px; cursor: pointer;
+}
 
 .empty { max-width: 32em; margin: 4rem auto; padding: 0 1.25rem; font-size: 18px; line-height: 1.9; }
 

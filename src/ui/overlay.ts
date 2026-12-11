@@ -2,7 +2,17 @@ import { extract, type Extracted } from "../lib/extract";
 import { collectItems, type ReadItem } from "../lib/items";
 import { loadProgress, progressKey, saveProgress } from "../lib/progress";
 import { readingMinutes } from "../lib/sentences";
-import { FONTS, loadSettings, saveSettings, THEMES, type FontId, type Settings, type ThemeId } from "../lib/settings";
+import {
+  FONTS,
+  loadSettings,
+  saveSettings,
+  THEMES,
+  VIEWS,
+  type FontId,
+  type Settings,
+  type ThemeId,
+  type ViewId,
+} from "../lib/settings";
 import { japaneseVoices, Speaker, ttsSupported, type SpeakerState } from "../lib/tts";
 import { STYLES } from "./styles";
 
@@ -27,6 +37,11 @@ export class ReaderOverlay {
   private playBtn?: HTMLButtonElement;
   private playLabel?: HTMLElement;
   private items: ReadItem[] = [];
+  /** いま読んでいる（次に読む）文の番号 */
+  private cursor = 0;
+  private focusView?: HTMLElement;
+  private focusText?: HTMLElement;
+  private focusCount?: HTMLElement;
   private speaker?: Speaker;
   private settings!: Settings;
   private totalMinutes = 1;
@@ -118,6 +133,8 @@ export class ReaderOverlay {
     this.host.remove();
     document.documentElement.style.overflow = this.prevOverflow;
     this.host = this.shadow = this.dialog = this.scroller = this.article = undefined;
+    this.focusView = this.focusText = this.focusCount = undefined;
+    this.cursor = 0;
     this.speaker = undefined;
     this.items = [];
     if (this.prevFocus instanceof HTMLElement) this.prevFocus.focus();
@@ -157,7 +174,7 @@ export class ReaderOverlay {
     );
     article.append(source);
 
-    scroller.append(resume, article);
+    scroller.append(resume, article, this.renderFocusView(article.lang));
     dialog.append(scroller);
     this.status = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
     dialog.append(this.status);
@@ -174,8 +191,60 @@ export class ReaderOverlay {
 
     article.addEventListener("click", this.onArticleClick);
     scroller.addEventListener("scroll", this.onScroll, { passive: true });
-    this.updateMeta();
+    this.applyView();
     void this.offerResume(resume);
+  }
+
+  /** 1文ずつ表示。長い段落が苦手な人のために、いまの1文だけを大きく見せる */
+  private renderFocusView(lang: string): HTMLElement {
+    const view = el("section", { class: "focus", "aria-label": "1文ずつ表示", hidden: "" });
+    this.focusCount = el("p", { class: "focus-count" });
+    this.focusText = el("div", { class: "focus-text", lang, "aria-live": "polite" });
+    const nav = el("div", { class: "focus-nav" });
+    nav.append(
+      iconButton("←", "前の文", () => this.setCursor(this.cursor - 1)),
+      iconButton("→", "次の文", () => this.setCursor(this.cursor + 1), "after"),
+    );
+    const hint = el("p", { class: "focus-hint" }, "キーボードの ← → でも動かせます");
+    view.append(this.focusCount, this.focusText, nav, hint);
+    this.focusView = view;
+    return view;
+  }
+
+  private get sentenceView(): boolean {
+    return this.settings.view === "sentence";
+  }
+
+  private applyView(): void {
+    if (!this.article || !this.focusView) return;
+    this.article.hidden = this.sentenceView;
+    this.focusView.hidden = !this.sentenceView;
+    if (this.sentenceView) this.renderFocus();
+    else if (this.items[this.cursor] && this.speaker?.state !== "idle") this.scrollIntoView(this.items[this.cursor]!);
+    this.updateMeta();
+  }
+
+  private renderFocus(): void {
+    if (!this.focusText || !this.focusCount) return;
+    const item = this.items[this.cursor];
+    const p = el("p", {});
+    if (item) {
+      p.append(item.range.cloneContents());
+      for (const n of Array.from(p.querySelectorAll(".yd-active"))) n.classList.remove("yd-active");
+    }
+    this.focusText.replaceChildren(p);
+    this.focusCount.textContent = this.items.length ? `${this.cursor + 1} / ${this.items.length}` : "";
+  }
+
+  /** 読む位置を移す（クリック・前後の文・続きから） */
+  private setCursor(index: number): void {
+    if (!this.items.length) return;
+    this.cursor = Math.min(Math.max(0, index), this.items.length - 1);
+    this.speaker?.seek(this.cursor);
+    this.setHighlight(this.items[this.cursor]!);
+    if (this.sentenceView) this.renderFocus();
+    this.updateMeta();
+    this.scheduleProgress();
   }
 
   private renderToolbar(): HTMLElement {
@@ -239,6 +308,9 @@ export class ReaderOverlay {
       select("背景", Object.entries(THEMES).map(([id, label]) => [id, label]), s.theme, (v) =>
         this.update({ theme: v as ThemeId }),
       ),
+      select("表示", Object.entries(VIEWS).map(([id, label]) => [id, label]), s.view, (v) =>
+        this.update({ view: v as ViewId }),
+      ),
     );
 
     // 設定の開け閉め（狭い画面では本文の場所を空けるため最初は閉じる。WCAG 1.4.10）
@@ -266,8 +338,7 @@ export class ReaderOverlay {
     const go = button(`前回の続き（${pct}%）から読む`, () => {
       const sc = this.scroller!;
       sc.scrollTop = saved.ratio * (sc.scrollHeight - sc.clientHeight);
-      this.speaker?.seek(saved.item);
-      if (this.items[saved.item]) this.setHighlight(this.items[saved.item]!);
+      this.setCursor(saved.item);
       resume.hidden = true;
     });
     const dismiss = button("はじめから", () => {
@@ -284,6 +355,7 @@ export class ReaderOverlay {
     this.applySettings();
     if (patch.rate !== undefined) this.speaker?.setRate(patch.rate);
     if (patch.voice !== undefined) this.speaker?.setVoice(patch.voice);
+    if (patch.view !== undefined) this.applyView();
     void saveSettings(this.settings);
   }
 
@@ -313,8 +385,11 @@ export class ReaderOverlay {
   private onItem = (index: number): void => {
     const item = this.items[index];
     if (!item) return;
+    this.cursor = index;
     this.setHighlight(item);
-    this.scrollIntoView(item);
+    if (this.sentenceView) this.renderFocus();
+    else this.scrollIntoView(item);
+    this.updateMeta();
     this.scheduleProgress();
   };
 
@@ -336,9 +411,8 @@ export class ReaderOverlay {
     const target = e.target as Element;
     if (target.closest("a")) return;
     const index = this.items.findIndex((i) => i.block === target || i.block.contains(target) || target.contains(i.block));
-    if (index < 0 || !this.speaker) return;
-    this.speaker.seek(index);
-    this.setHighlight(this.items[index]!);
+    if (index < 0) return;
+    this.setCursor(index);
   };
 
   private setHighlight(item: ReadItem | null): void {
@@ -371,6 +445,7 @@ export class ReaderOverlay {
   };
 
   private ratio(): number {
+    if (this.sentenceView) return this.items.length > 1 ? this.cursor / (this.items.length - 1) : 1;
     const sc = this.scroller;
     if (!sc) return 0;
     const max = sc.scrollHeight - sc.clientHeight;
@@ -391,7 +466,7 @@ export class ReaderOverlay {
   private flushProgress(): void {
     clearTimeout(this.saveTimer);
     if (!this.scroller) return;
-    void saveProgress(this.key, { ratio: this.ratio(), item: this.speaker?.index ?? 0, at: Date.now() });
+    void saveProgress(this.key, { ratio: this.ratio(), item: this.cursor, at: Date.now() });
   }
 
   private onKeydown = (e: KeyboardEvent): void => {
@@ -402,6 +477,12 @@ export class ReaderOverlay {
       return;
     }
     if (e.key === "Tab") this.trapFocus(e);
+    // 1文ずつ表示では ← → で前後の文へ（選択肢を操作中は除く）
+    if (this.sentenceView && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      if (this.shadow?.activeElement?.tagName === "SELECT") return;
+      e.preventDefault();
+      this.setCursor(this.cursor + (e.key === "ArrowRight" ? 1 : -1));
+    }
   };
 
   /** Tab・Shift+Tab でダイアログの外に出ないようにする（WCAG 2.4.3） */
@@ -446,10 +527,13 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
 }
 
 /** 記号は読み上げソフトに読ませない（「黒い四角」などと読まれるため） */
-function iconButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
+function iconButton(icon: string, label: string, onClick: () => void, position: "before" | "after" = "before"): HTMLButtonElement {
   const b = el("button", { type: "button" });
   // 記号は CSS で描く（DOM の文字にしないので、読み上げソフトにも色の検査にも本文として扱われない）
-  b.append(el("span", { class: "icon", "aria-hidden": "true", "data-icon": icon }), el("span", { class: "label" }, label));
+  const iconEl = el("span", { class: `icon icon-${position}`, "aria-hidden": "true", "data-icon": icon });
+  const labelEl = el("span", { class: "label" }, label);
+  if (position === "after") b.append(labelEl, iconEl);
+  else b.append(iconEl, labelEl);
   b.addEventListener("click", onClick);
   return b;
 }

@@ -248,6 +248,22 @@ def main() -> int:
         page.close()
 
         page = new_page(browser)
+        open_reader(page, settings={"view": "sentence"})
+        run_axe(page, "1文ずつ")
+        count = lambda: page.locator(f"{root} .focus-count").text_content()
+        before = count()
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowRight")
+        after = count()
+        if out:
+            page.screenshot(path=str(out / "sentence-view.png"))
+        if before == "1 / " + before.split(" / ")[1] and after.startswith("3 / "):
+            ok(f"[1文ずつ] → キーで次の文へ進む（{before} → {after}）")
+        else:
+            fail(f"[1文ずつ] → キーで進まない（{before} → {after}）")
+        page.close()
+
+        page = new_page(browser)
         open_reader(page, EMPTY_URL)
         run_axe(page, "本文なし")
         page.close()

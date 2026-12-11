@@ -2,6 +2,7 @@ import { getItem, setItem } from "./storage";
 
 export type FontId = "ud" | "kyokasho" | "gothic" | "mincho";
 export type ThemeId = "auto" | "light" | "sepia" | "dark" | "contrast";
+export type ViewId = "page" | "sentence";
 
 export interface Settings {
   /** 文字の大きさ（px） */
@@ -14,6 +15,8 @@ export interface Settings {
   width: number;
   font: FontId;
   theme: ThemeId;
+  /** ふつうの表示か、1文ずつの表示か */
+  view: ViewId;
   /** 読み上げの速さ（倍） */
   rate: number;
   /** 読み上げの声（voiceURI。空ならブラウザの日本語の既定） */
@@ -27,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   width: 34,
   font: "ud",
   theme: "auto",
+  view: "page",
   rate: 1,
   voice: "",
 };
@@ -56,6 +60,11 @@ export const THEMES: Record<ThemeId, string> = {
   sepia: "生成り",
   dark: "黒",
   contrast: "はっきり",
+};
+
+export const VIEWS: Record<ViewId, string> = {
+  page: "ふつう",
+  sentence: "1文ずつ",
 };
 
 const KEY = "settings";
