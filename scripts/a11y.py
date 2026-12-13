@@ -30,9 +30,11 @@ ARTICLE_URL = "https://demo.theletter.jp/posts/a11y-fixture"
 EMPTY_URL = "https://example.org/no-article"
 YOUTUBE_URL = "https://www.youtube.com/watch?v=fixture"
 SPOTIFY_URL = "https://open.spotify.com/track/fixture"
+CHECKER_BASE = "https://checker.yurudoku.test/"
 # 同梱ファイル（書体・辞書）は dist から配る。拡張の外なので content.js にこの場所を教える
 ASSET_BASE = "https://yurudoku-assets.test/"
-MIME = {".woff2": "font/woff2", ".json": "application/json", ".gz": "application/octet-stream"}
+MIME = {".woff2": "font/woff2", ".json": "application/json", ".gz": "application/octet-stream", ".html": "text/html; charset=utf-8",
+        ".css": "text/css", ".js": "text/javascript", ".png": "image/png"}
 WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
 CONTENT = (ROOT / "dist" / "content.js").read_text()
@@ -67,6 +69,12 @@ def new_page(browser, width=1100, height=850) -> Page:
     page = browser.new_page(viewport={"width": width, "height": height}, locale="ja-JP")
     def serve(route):
         url = route.request.url.split("?")[0]
+        if url.startswith(CHECKER_BASE):
+            path = ROOT / "dist-web" / (url[len(CHECKER_BASE):] or "index.html")
+            if not path.is_file():
+                return route.fulfill(status=404, body="")
+            return route.fulfill(status=200, body=path.read_bytes(),
+                                 content_type=MIME.get(path.suffix, "application/octet-stream"))
         if url.startswith(ASSET_BASE):
             path = ROOT / "dist" / url[len(ASSET_BASE):]
             if not path.is_file():
@@ -225,6 +233,58 @@ def check_ruby_editor(browser, out: Path | None) -> None:
     page.wait_for_timeout(200)
     st2 = page.evaluate(f"() => [!!{sr}.querySelector('.rubyedit'), !!document.querySelector('yurudoku-reader')]")
     ok("[ルビ] Esc は「読みを直す」欄だけを閉じる") if st2 == [False, True] else fail(f"[ルビ] Esc の動きがおかしい {st2}")
+    page.close()
+
+
+def axe_page(page, label: str) -> None:
+    """ページ全体を axe で調べる（書き手向けチェックのような、ふつうの Web ページ用）"""
+    page.evaluate(AXE)
+    v = page.evaluate(
+        # 原稿の枠の中身は、書き手が貼った調べる対象なので除く（枠そのものは調べる）
+        """async (tags) => (await axe.run({ include: [['html']], exclude: [['#draft *']] }, { runOnly: { type: 'tag', values: tags } })).violations
+             .map(v => v.id + ' ' + v.nodes.slice(0, 3).map(n => n.target).join(','))""",
+        WCAG_TAGS,
+    )
+    ok(f"[axe:{label}] WCAG 違反なし") if not v else fail(f"[axe:{label}] {v}")
+
+
+def check_checker(browser, out: Path | None) -> None:
+    for scheme in ["light", "dark"]:
+        page = new_page(browser, 1280, 900)
+        page.emulate_media(color_scheme=scheme)
+        page.goto(CHECKER_BASE)
+        axe_page(page, f"チェック:{scheme}:空")
+        page.get_by_role("button", name="見本の原稿を入れる").click()
+        page.wait_for_timeout(300)
+        st = page.evaluate("""() => ({ status: document.getElementById('status').textContent,
+            focus: document.activeElement?.id, items: document.querySelectorAll('.finding').length,
+            rules: [...document.querySelectorAll('.finding h4')].map(h => h.textContent) })""")
+        if scheme == "light":
+            good = st["items"] >= 10 and st["focus"] == "result-heading"
+            ok(f"[チェック] 見本の原稿で {st['items']} 件（{st['status']}）、結果の見出しへフォーカス") if good else fail(f"[チェック] 結果がおかしい {st}")
+        axe_page(page, f"チェック:{scheme}:結果")
+        if scheme == "light":
+            if out:
+                page.screenshot(path=str(out / "checker.png"), full_page=True)
+            # 「原稿で見る」→ 原稿の該当箇所を選んだ状態で原稿へ
+            page.get_by_role("button", name="原稿で見る：画像に説明（代替テキスト）がありません").click()
+            spot = page.evaluate("""() => ({ focus: document.activeElement?.id, spot: document.querySelector('#draft .spot')?.tagName,
+                selected: getSelection().rangeCount && !getSelection().getRangeAt(0).collapsed })""")
+            ok("[チェック] 「原稿で見る」で該当の画像を選んだ状態で原稿へフォーカス") if spot == {"focus": "draft", "spot": "IMG", "selected": True} else fail(f"[チェック] 原稿で見るがおかしい {spot}")
+            # キーボード：スキップリンクが最初
+            page.keyboard.press("Shift+Tab")
+            page.goto(CHECKER_BASE)
+            page.keyboard.press("Tab")
+            first = page.evaluate("() => document.activeElement?.textContent")
+            ok("[チェック] 最初の Tab で「結果へ移動」") if first == "結果へ移動" else fail(f"[チェック] 最初の Tab が {first}")
+        page.close()
+    # 320px 幅で横スクロールが出ない（WCAG 1.4.10）
+    page = new_page(browser, 320, 640)
+    page.goto(CHECKER_BASE)
+    page.get_by_role("button", name="見本の原稿を入れる").click()
+    page.wait_for_timeout(300)
+    over = page.evaluate("() => document.documentElement.scrollWidth - innerWidth")
+    ok("[チェック] 320px 幅でも横スクロールなし") if over <= 0 else fail(f"[チェック] 320px 幅で横に {over}px はみ出す")
     page.close()
 
 
@@ -610,6 +670,9 @@ def main() -> int:
 
         print("■ Spotify の歌詞パネル")
         check_spotify(browser, out)
+
+        print("■ 書き手向けチェック（Web ページ）")
+        check_checker(browser, out)
 
         print("■ キーボード・フォーカス・押せる大きさ")
         page = new_page(browser)

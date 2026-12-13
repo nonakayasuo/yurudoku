@@ -9,6 +9,8 @@ import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 const dist = join(root, "dist");
+/** 書き手向けチェック（ふつうの Web ページ） */
+const distWeb = join(root, "dist-web");
 
 async function build(): Promise<boolean> {
   await rm(dist, { recursive: true, force: true });
@@ -30,7 +32,29 @@ async function build(): Promise<boolean> {
   await cp(join(root, "THIRD_PARTY_NOTICES.md"), join(dist, "THIRD_PARTY_NOTICES.md"));
   await cp(join(root, "LICENSE"), join(dist, "LICENSE"));
   await cp(join(root, "node_modules/@patdx/kuromoji/dict"), join(dist, "dict"), { recursive: true });
-  console.log(`built → ${dist}`);
+  if (!(await buildWeb())) return false;
+  console.log(`built → ${dist}, ${distWeb}`);
+  return true;
+}
+
+async function buildWeb(): Promise<boolean> {
+  await rm(distWeb, { recursive: true, force: true });
+  await mkdir(distWeb, { recursive: true });
+  const result = await Bun.build({
+    entrypoints: [join(root, "src/checker/main.ts")],
+    outdir: distWeb,
+    naming: "checker.js",
+    target: "browser",
+    format: "iife",
+    minify: true,
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    return false;
+  }
+  await cp(join(root, "web/index.html"), join(distWeb, "index.html"));
+  await cp(join(root, "web/checker.css"), join(distWeb, "checker.css"));
+  await cp(join(root, "src/icons/icon-128.png"), join(distWeb, "icon-128.png"));
   return true;
 }
 

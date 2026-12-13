@@ -1,0 +1,77 @@
+:root {
+  --bg: #fdfcf8; --fg: #1d232b; --muted: #4a5360; --border: #6b7480; --panel: #f3f0e6;
+  --link: #0b4f9c; --mark: #ffe08a; --must: #8a1c1c; --should: #6b4400; --tip: #2b4a6b;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181d; --fg: #eceff3; --muted: #b8c0cc; --border: #8d96a3; --panel: #20252c;
+    --link: #8cc4ff; --mark: #6b5600; --must: #ffb3b3; --should: #ffd37a; --tip: #a9d1ff;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { font-size: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 17px/1.8 "BIZ UDPGothic", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+}
+a { color: var(--link); text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.skip { position: absolute; left: -9999px; top: 0; background: var(--bg); padding: .5rem 1rem; }
+.skip:focus { left: 1rem; z-index: 1; }
+header.site, footer.site { max-width: 1200px; margin: 0 auto; padding: 1.25rem 1.25rem .5rem; }
+header.site h1 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1.6rem; }
+header.site p { margin: 0; max-width: 46em; }
+footer.site { color: var(--muted); font-size: .95rem; padding-bottom: 2rem; }
+main {
+  max-width: 1200px; margin: 0 auto; padding: 1rem 1.25rem;
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start;
+}
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+h2 { font-size: 1.25rem; margin: 0 0 .5rem; }
+h2:focus { outline: none; }
+.hint { margin: 0 0 .5rem; color: var(--muted); font-size: .95rem; }
+.editor {
+  min-height: 24rem; max-height: 70vh; overflow: auto; padding: 1rem; border: 2px solid var(--border);
+  border-radius: 8px; background: var(--bg); line-height: 1.9; overflow-wrap: anywhere;
+}
+.editor:focus { outline: 3px solid var(--link); outline-offset: 2px; }
+.editor:empty::before { content: "ここに原稿を貼り付け"; color: var(--muted); }
+.editor img { max-width: 100%; height: auto; }
+.editor .spot { outline: 3px solid var(--must); outline-offset: 2px; background: var(--mark); }
+.editor h1, .editor h2, .editor h3 { line-height: 1.5; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+button {
+  font: inherit; font-size: 1rem; color: var(--fg); background: var(--panel); border: 2px solid var(--border);
+  border-radius: 8px; padding: .35rem 1rem; min-height: 44px; cursor: pointer;
+}
+button#run { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: bold; }
+.result { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+@media (max-width: 900px) { .result { position: static; max-height: none; } }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; margin: 0 0 1rem; }
+.stats[hidden] { display: none; }
+.stats div { background: var(--panel); border-radius: 8px; padding: .5rem .75rem; }
+.stats dt { font-size: .85rem; color: var(--muted); }
+.stats dd { margin: 0; font-size: 1.25rem; font-weight: bold; }
+.group { margin: 0 0 1rem; }
+.group h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+.findings { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.finding { border: 1px solid var(--border); border-left-width: 6px; border-radius: 8px; padding: .6rem .9rem; background: var(--bg); }
+.finding.must { border-left-color: var(--must); }
+.finding.should { border-left-color: var(--should); }
+.finding.tip { border-left-color: var(--tip); }
+.finding h4 { margin: 0; font-size: 1rem; }
+.badge { display: inline-block; font-size: .8rem; font-weight: bold; padding: 0 .5em; margin-right: .4em; border-radius: 4px; border: 1px solid currentColor; }
+.must .badge { color: var(--must); }
+.should .badge { color: var(--should); }
+.tip .badge { color: var(--tip); }
+.finding p { margin: .25rem 0; font-size: .95rem; }
+.finding blockquote { margin: .35rem 0; padding: .25rem .75rem; border-left: 3px solid var(--border); color: var(--muted); font-size: .95rem; }
+.finding button { min-height: 36px; font-size: .9rem; padding: .15rem .75rem; margin-top: .25rem; }
+.ok { background: var(--panel); border-radius: 8px; padding: .75rem 1rem; }
+@media (forced-colors: active) {
+  .editor .spot { outline-color: Highlight; background: Mark; }
+  .finding { border-left-color: CanvasText; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
