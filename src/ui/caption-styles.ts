@@ -81,6 +81,8 @@ button[aria-expanded="true"] { background: var(--fg); color: var(--bg); }
 .cue.current { background: var(--hl); color: var(--hlfg); }
 rt { font-size: .5em; line-height: 1; letter-spacing: 0; user-select: none; }
 .message { padding: 1rem; font-size: 16px; line-height: 1.8; }
+.list > button.action { margin: 0 1rem 1rem; font-weight: bold; }
+.list:focus { outline: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (forced-colors: active) {

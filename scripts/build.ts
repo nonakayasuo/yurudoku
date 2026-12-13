@@ -32,8 +32,32 @@ async function build(): Promise<boolean> {
   await cp(join(root, "THIRD_PARTY_NOTICES.md"), join(dist, "THIRD_PARTY_NOTICES.md"));
   await cp(join(root, "LICENSE"), join(dist, "LICENSE"));
   await cp(join(root, "node_modules/@patdx/kuromoji/dict"), join(dist, "dict"), { recursive: true });
+  if (!(await buildOffscreen())) return false;
   if (!(await buildWeb())) return false;
   console.log(`built → ${dist}, ${distWeb}`);
+  return true;
+}
+
+/** 音声から字幕を作る裏側のページ。音声認識（transformers.js）は大きいので、ここだけに入れる */
+async function buildOffscreen(): Promise<boolean> {
+  const result = await Bun.build({
+    entrypoints: [join(root, "src/offscreen.ts")],
+    outdir: dist,
+    target: "browser",
+    format: "esm",
+    minify: true,
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    return false;
+  }
+  await cp(join(root, "src/offscreen.html"), join(dist, "offscreen.html"));
+  await cp(join(root, "src/asr/worklet.js"), join(dist, "asr-worklet.js"));
+  // onnxruntime の wasm は外から読み込まず、拡張の中に置く（transformers.js が使うのは asyncify 版）
+  await mkdir(join(dist, "ort"), { recursive: true });
+  for (const f of ["ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"]) {
+    await cp(join(root, "node_modules/onnxruntime-web/dist", f), join(dist, "ort", f));
+  }
   return true;
 }
 

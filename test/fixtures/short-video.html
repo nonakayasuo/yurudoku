@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>架空のショート動画</title></head>
+<body style="margin:0;background:#111;color:#fff;font-family:sans-serif">
+<main style="display:flex;justify-content:center;padding:16px">
+  <video width="360" height="640" style="background:#333" aria-label="架空のショート動画"></video>
+</main>
+<script>
+// 拡張の API の代わり（テスト用）。届いた知らせは window.__asr(event) で流す
+window.__sent = [];
+const store = {};
+const listeners = [];
+window.chrome = {
+  storage: { local: {
+    get: async (k) => ({ [k]: store[k] }),
+    set: async (o) => Object.assign(store, o),
+  } },
+  runtime: {
+    connect: () => ({ disconnect() { window.__sent.push({ type: "disconnect" }); } }),
+    sendMessage: async (m) => { window.__sent.push(m); return { ok: true }; },
+    onMessage: { addListener: (f) => listeners.push(f), removeListener: (f) => listeners.splice(listeners.indexOf(f), 1) },
+  },
+};
+window.__asr = (event) => listeners.forEach((f) => f({ type: "yurudoku:asr", event }));
+</script>
+</body>
+</html>

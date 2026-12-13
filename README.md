@@ -43,6 +43,18 @@ Spotify の Web プレーヤー（open.spotify.com）でゆる読を開くと、
 - 歌詞は画面に出ているものを読むだけで、保存も送信もしません。歌詞のない曲では使えません
 - Spotify で歌詞が曲と同期されていない曲では、全文だけを表示します（いまの行は追いかけられません）
 
+### 字幕のない動画：音声から字幕を作る
+
+字幕のない YouTube の動画（ショートも）や、TikTok・Instagram の動画でゆる読を開くと、**音声から字幕を作れます**。
+
+- パネルの「モデルを取り込んで始める」を押すと、タブの音声を取り込み、話の切れ目ごとに文字にして全文に足していきます（数秒遅れます）。ルビ・書体・背景も使えます
+- 音声は**このパソコンの中**の音声認識（[Whisper](https://github.com/openai/whisper)、[Transformers.js](https://github.com/huggingface/transformers.js) で実行）で文字にし、どこにも送りません。取り込んでいるあいだも音は聞こえます
+- 最初の1回だけ、モデルを Hugging Face から取り込みます。精度は「設定 → 字幕」で選べます
+  - **高い精度**（whisper-small、約 300MB）：GPU（WebGPU）が使えるときのおすすめ。19.5 秒の日本語ニュースの読み上げを、M 系の Mac で約 5 秒で文字にしました
+  - **軽い**（whisper-base、約 80MB）：CPU で動きます。同じ音声で約 10 秒。聞き間違いが少し増えます
+- 言語は日本語と英語から選べます。ショートでスワイプして次の動画に移っても、そのまま続けて文字にします（段落を分けます）
+- BGM が大きい動画や、何人も同時に話す動画は苦手です。無音や音楽だけのところで Whisper が作りがちな文（「ご視聴ありがとうございました」など）は捨てています
+
 字幕を表示していない動画でも、ゆる読が字幕を読み込みます（読み込み終わったら字幕の表示は元に戻します）。字幕のない動画では使えません。
 
 ## 書き手向け：ゆる読チェック
@@ -136,7 +148,8 @@ bun run package     # Chrome ウェブストアに出す zip を作る（手順�
 | `src/lib/items.ts` | 読み上げの単位とハイライトの範囲 |
 | `src/lib/tts.ts` | 読み上げ（Web Speech API） |
 | `src/ui/overlay.ts` | ゆる読モードの画面 |
-| `src/ui/caption-panel.ts` | YouTube の字幕・Spotify の歌詞パネル（取り方は `src/lib/youtube.ts`・`youtube-live.ts`・`spotify.ts`） |
+| `src/ui/caption-panel.ts` | YouTube の字幕・Spotify の歌詞パネル（取り方は `src/lib/youtube.ts`・`youtube-live.ts`・`spotify.ts`・`audio-captions.ts`） |
+| `src/offscreen.ts`・`src/asr/` | 音声から字幕を作る裏側（タブの音声の取り込み、話の切れ目で区切る `segmenter.ts`、Whisper を動かす `engine.ts`） |
 
 これからの予定は [docs/DESIGN.md](docs/DESIGN.md) にあります。
 

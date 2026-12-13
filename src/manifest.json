@@ -2,15 +2,15 @@
   "manifest_version": 3,
   "name": "ゆる読（yurudoku）",
   "short_name": "ゆる読",
-  "version": "0.6.1",
-  "description": "ニュースレターやブログを、読み上げ・文字の大きさ・書体・ルビ・背景色を変えて「ゆるく」読めるようにします。YouTube の字幕と Spotify の歌詞も読みやすく表示します。",
+  "version": "0.7.0",
+  "description": "ニュースレターやブログを、読み上げ・文字の大きさ・書体・ルビ・背景色を変えて「ゆるく」読めるようにします。YouTube の字幕・Spotify の歌詞も読みやすく表示し、字幕のない動画は音声から字幕を作ります。",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "minimum_chrome_version": "105",
+  "minimum_chrome_version": "116",
   "action": {
     "default_title": "ゆる読モード（Alt+Shift+Y）",
     "default_icon": {
@@ -22,17 +22,33 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabCapture",
+    "offscreen"
+  ],
   "web_accessible_resources": [
     {
-      "resources": ["fonts/*", "dict/*"],
-      "matches": ["<all_urls>"]
+      "resources": [
+        "fonts/*",
+        "dict/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ],
   "commands": {
     "_execute_action": {
-      "suggested_key": { "default": "Alt+Shift+Y" },
+      "suggested_key": {
+        "default": "Alt+Shift+Y"
+      },
       "description": "ゆる読モードを開く・閉じる"
     }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }
 }

@@ -44,6 +44,7 @@ FIXTURES = {
     EMPTY_URL: (ROOT / "test" / "fixtures" / "no-article.html").read_text(),
     "https://www.youtube.com/watch": (ROOT / "test" / "fixtures" / "youtube-watch.html").read_text(),
     SPOTIFY_URL: (ROOT / "test" / "fixtures" / "spotify-lyrics.html").read_text(),
+    "https://www.tiktok.com/@fixture/video/1": (ROOT / "test" / "fixtures" / "short-video.html").read_text(),
 }
 
 # 架空の字幕（json3 形式）。10秒ごとに区切りのある 30 行
@@ -339,6 +340,65 @@ def check_youtube(browser, out: Path | None) -> None:
             page.wait_for_timeout(200)
             gone = page.evaluate("() => !document.querySelector('yurudoku-captions')")
             ok("[YouTube] パネルの中で Esc を押すと閉じる") if gone else fail("[YouTube] Esc で閉じない")
+        page.close()
+
+
+def check_audio_captions(browser, out: Path | None) -> None:
+    panel = "yurudoku-captions"
+    shadow = "document.querySelector('yurudoku-captions').shadowRoot"
+    axe_panel = """async (tags) => (await axe.run({ include: [['yurudoku-captions']] }, { runOnly: { type: 'tag', values: tags } })).violations.map(v => v.id + ' ' + v.nodes.slice(0, 2).map(n => n.target).join(','))"""
+    for theme in ["light", "dark", "contrast"]:
+        page = new_page(browser, 1280, 800)
+        open_reader(page, "https://www.tiktok.com/@fixture/video/1", settings={"theme": theme, "ruby": 0 if theme == "light" else -1})
+        try:
+            page.wait_for_selector(f"{panel} >> button.action", timeout=10000)
+        except Exception:  # noqa: BLE001
+            fail(f"[音声:{theme}] 同意のボタンが出ない: {page.locator(panel).text_content()}")
+            page.close()
+            continue
+        page.evaluate(AXE)
+        v = page.evaluate(axe_panel, WCAG_TAGS)
+        ok(f"[axe:音声:{theme}:同意] WCAG 違反なし") if not v else fail(f"[axe:音声:{theme}:同意] {v}")
+        if theme != "light":
+            page.close()
+            continue
+        msg = page.evaluate(f"() => {shadow}.querySelector('.message').textContent")
+        good = "どこにも送りません" in msg and "Hugging Face" in msg
+        ok("[音声] 始める前に、送らないこととモデルの取り込みを説明") if good else fail(f"[音声] 説明が足りない: {msg}")
+        page.locator(f"{panel} >> button.action").click()
+        page.wait_for_timeout(400)
+        st = page.evaluate(f"""() => ({{ sent: window.__sent, focus: {shadow}.activeElement?.id,
+            msg: {shadow}.querySelector('.message')?.textContent, track: {shadow}.querySelector('select')?.value }})""")
+        start = [m for m in st["sent"] if m.get("type") == "yurudoku:asr-start"]
+        good = start and start[0]["language"] == "japanese" and st["focus"] == "yp-list" and "準備しています" in (st["msg"] or "")
+        ok(f"[音声] 押すと取り込みを始め（{start[0]['model'] if start else '-'}）、全文の欄へフォーカス") if good else fail(f"[音声] 始め方がおかしい {st}")
+        page.evaluate("() => window.__asr({ kind: 'progress', ratio: 0.5, loadedMB: 150, totalMB: 300 })")
+        now = page.evaluate(f"() => {shadow}.querySelector('.now').textContent")
+        ok(f"[音声] 取り込みの進み具合を表示（{now}）") if "50%" in now else fail(f"[音声] 進み具合が出ない: {now}")
+        page.evaluate("""() => { window.__asr({ kind: 'ready', device: 'webgpu' });
+            window.__asr({ kind: 'text', text: '今日は音声から字幕を作ります。', ago: 1 });
+            window.__asr({ kind: 'text', text: '話した内容が少し遅れて出ます。', ago: 1 }); }""")
+        page.wait_for_timeout(300)
+        info = page.evaluate(f"() => ({{ cues: {shadow}.querySelectorAll('.cue').length, rt: {shadow}.querySelectorAll('rt').length }})")
+        ok(f"[音声] 文字になった行が全文に足される（{info['cues']} 行・ルビ {info['rt']} 個）") if info["cues"] == 2 else fail(f"[音声] 行が足されない {info}")
+        page.evaluate(AXE)
+        v = page.evaluate(axe_panel, WCAG_TAGS)
+        ok("[axe:音声:light:字幕] WCAG 違反なし") if not v else fail(f"[axe:音声:light:字幕] {v}")
+        if out:
+            page.screenshot(path=str(out / "audio-captions.png"))
+        # 言語を変える → いまの取り込みを止めて始め直す
+        page.locator(f"{panel} >> button[aria-controls='yp-settings']").click()
+        page.locator(f"{panel} >> select").first.select_option("english:small")
+        page.wait_for_timeout(400)
+        sent = page.evaluate("() => window.__sent.map(m => m.type + (m.language ? ':' + m.language + ':' + m.model : ''))")
+        good = "disconnect" in sent and sent.count("yurudoku:asr-start:english:small") == 0
+        # 軽いモデルにはまだ同意していないので、もう一度説明が出る
+        again = page.locator(f"{panel} >> button.action").count()
+        ok("[音声] 言語・精度を変えると止めて、まだ取り込んでいないモデルなら説明し直す") if good and again == 1 else fail(f"[音声] 切り替えがおかしい {sent} action={again}")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        closed = page.locator(panel).count() == 0
+        ok("[音声] Esc で閉じる") if closed else fail("[音声] Esc で閉じない")
         page.close()
 
 
@@ -670,6 +730,9 @@ def main() -> int:
 
         print("■ Spotify の歌詞パネル")
         check_spotify(browser, out)
+
+        print("■ 音声から字幕を作る（TikTok など）")
+        check_audio_captions(browser, out)
 
         print("■ 書き手向けチェック（Web ページ）")
         check_checker(browser, out)

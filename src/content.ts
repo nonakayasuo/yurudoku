@@ -1,3 +1,4 @@
+import { audioSource, isShortVideoSite } from "./lib/audio-captions";
 import type { CaptionSource } from "./lib/caption-source";
 import { isSpotify, spotifySource } from "./lib/spotify";
 import { isYouTubeWatch, youtubeSource } from "./lib/youtube";
@@ -16,12 +17,15 @@ declare global {
 }
 
 // ツールバーのボタン（または Alt+Shift+Y）を押すたびにこのファイルが差し込まれる。
-// YouTube の動画ページでは字幕パネル、Spotify では歌詞パネル、それ以外では記事のゆる読モードを開く・閉じる。
+// YouTube の動画ページでは字幕パネル、Spotify では歌詞パネル、TikTok・Instagram では音声から作る字幕パネル、
+// それ以外では記事のゆる読モードを開く・閉じる。
 const source: (() => CaptionSource) | null = isYouTubeWatch(location)
   ? youtubeSource
   : isSpotify(location)
     ? spotifySource
-    : null;
+    : isShortVideoSite(location)
+      ? () => audioSource({ site: "video" })
+      : null;
 
 if (source) {
   window.__yurudokuCaptions ??= new CaptionPanel(source());

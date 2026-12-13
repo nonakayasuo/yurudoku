@@ -1,3 +1,4 @@
+import { audioSource, parseAudioTrack } from "./audio-captions";
 import type { CaptionSource, SourceContent } from "./caption-source";
 import { liveSource } from "./youtube-live";
 
@@ -209,19 +210,26 @@ export function cuesFrom(info: CaptionInfo): Cue[] {
   }
 }
 
-/** YouTube の動画ページの字幕。ライブ配信中なら、プレーヤーに出る字幕を読む形（youtube-live）に切り替える */
+/**
+ * YouTube の動画ページの字幕。ライブ配信中なら、プレーヤーに出る字幕を読む形（youtube-live）に、
+ * 字幕のない動画なら、音声から字幕を作る形（audio-captions）に切り替える。
+ */
 export function youtubeSource(): CaptionSource {
   const vod = vodSource();
   const live = liveSource();
+  const audio = audioSource({ site: "youtube", media: video });
   let mode: CaptionSource = vod;
   return {
     noun: "字幕",
     site: "youtube",
     async load(track) {
+      // 音声から作っている途中で言語・精度を変えたときは、字幕を調べ直さない
+      if (mode === audio && parseAudioTrack(track)) return audio.load(track);
       const info = await getCaptionInfo(track);
-      mode.dispose?.();
-      mode = info.live ? live : vod;
-      return info.live ? live.load(track) : vodContent(info);
+      const next = info.live ? live : !info.tracks.length && !info.error ? audio : vod;
+      if (next !== mode || mode === audio) mode.dispose?.();
+      mode = next;
+      return mode === live ? live.load(track) : mode === audio ? audio.load(parseAudioTrack(track) ? track : null) : vodContent(info);
     },
     current: () => mode.current(),
     watch: (events) => mode.watch(events),

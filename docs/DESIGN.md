@@ -30,8 +30,17 @@ theLetter・Substack・note のようなプラットフォームでは、書き�
 | 対象 | できること | 難しさ |
 |---|---|---|
 | YouTube（字幕あり。自動生成も含む） | **v0.2 で対応**：右側の字幕パネルに全文といまの字幕を表示、クリックでその位置から再生、ルビ・書体・背景 | 低い |
-| 字幕のない動画・音声 | タブの音声を取り込み、音声認識で文字にする（端末内の Whisper など。クラウドに送るならプライバシーの説明が要る） | 高い |
+| YouTube ショート | **v0.6.1 で対応**：`#shorts-player` から字幕を読む。スワイプで次の動画に移ったら URL の変化で読み直す | 低い |
+| 字幕のない動画・音声 | **v0.7 で対応**：タブの音声を取り込み、端末内の Whisper で文字にする（下の「音声から字幕を作る」） | 高い |
 | Spotify | **v0.3 で歌詞に対応**：歌詞パネル（ルビ・書体・背景、いまの行を追いかける、「ここから」で移動）。ポッドキャストの文字起こしは未対応（日本語の番組ではまだ見当たらない）。音声から起こすのは利用規約・著作権の確認が要る | 中〜高 |
+
+### 音声から字幕を作る（v0.7）
+
+- **対象**：字幕のない YouTube の動画（ショート含む）、TikTok、Instagram。YouTube は字幕の一覧が空なら自動でこちらに切り替える
+- **流れ**：パネルで同意 → content が `yurudoku-asr` の接続を開き `yurudoku:asr-start` を送る → background が `chrome.tabCapture.getMediaStreamId` で取り込みの ID を作り、offscreen document（`USER_MEDIA`）を開いて渡す → offscreen で `getUserMedia`（`chromeMediaSource: "tab"`）。取り込むとタブの音が消えるので、別の AudioContext で流し直す。16kHz の AudioContext と AudioWorklet で 0.1 秒ずつ集め、`Segmenter` で話の切れ目（0.6 秒の無音、最長 8 秒）に区切り、Whisper にかけ、文字を background 経由でタブに返す。接続が切れたら（パネルを閉じる・ページを離れる）止めて offscreen document を閉じる
+- **エンジンの比較（2026-12、Chrome 158・M 系 Mac、日本語の読み上げ 19.5 秒）**：Chrome の端末内の音声認識（`SpeechRecognition` の `processLocally`）は日本語が `unavailable`（英語は `downloadable`）。端末外の音声認識に MediaStreamTrack を渡すと `network` エラーで、そもそも音声が Google に送られるので使わない。Transformers.js の Whisper は、small・WebGPU・q4 で 5 秒（「気象庁」「止む見込み」も正しい）、base・wasm・q8 で 10 秒（「闇込み」などの聞き間違い）、small・wasm・q8 は 34 秒で実時間に追いつかない。base は q4 のほうがファイルが大きい（decoder 124MB）ので CPU・q8 に固定。offscreen document でも WebGPU が使えることを確かめた
+- **落とし穴**：onnxruntime の wasm を CDN から読ませない（`wasmPaths` を拡張の中に。transformers.js 4 が使うのは asyncify 版）。WebAssembly のため CSP に `'wasm-unsafe-eval'` が要る。無音を Whisper に渡すと「ご視聴ありがとうございました」を作るので、音の小さい区切りは渡さず、決まり文句は捨てる
+- **これから**：Chrome の端末内の音声認識が日本語に対応したら、そちらを優先する（モデルの取り込みが要らない）。いまの行の表示を、区切りの途中でも出す（今は区切りごと）
 
 ### YouTube の字幕の取り方（2026-12 時点）
 

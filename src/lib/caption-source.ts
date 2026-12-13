@@ -21,6 +21,8 @@ export interface SourceContent {
   live?: boolean;
   /** live で、まだ行がないときに出す文 */
   waiting?: string;
+  /** lines が空のときに、empty の下に出すボタン。押したら run のあと読み込み直す */
+  action?: { text: string; run(): Promise<void> };
 }
 
 export interface SourceEvents {

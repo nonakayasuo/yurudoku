@@ -189,6 +189,19 @@ export class CaptionPanel {
     }
     if (!content.lines.length) {
       this.message(content.empty ?? `${noun}がありません。`);
+      const action = content.action;
+      if (action && this.list) {
+        const button = el("button", { type: "button", class: "action" }, action.text);
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          await action.run();
+          await this.load(this.trackSelect?.value || content.track);
+          // ボタンが消えるので、フォーカスを全文の欄へ移す
+          this.list?.setAttribute("tabindex", "-1");
+          this.list?.focus();
+        });
+        this.list.append(button);
+      }
       return;
     }
     await this.render();
