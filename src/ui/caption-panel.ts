@@ -170,6 +170,18 @@ export class CaptionPanel {
     }
     await this.render();
     if (run !== this.loadRun) return;
+    if (content.unsynced) {
+      // 追いかけられないので、いまの行の欄にその理由を出し、全文だけを見せる
+      if (this.now) {
+        this.now.textContent = content.unsynced;
+        this.now.classList.add("note");
+        this.now.removeAttribute("aria-hidden");
+      }
+      this.announce(`${noun}を読み込みました（${content.lines.length} 行）。${content.unsynced}`);
+      return;
+    }
+    this.now?.classList.remove("note");
+    if (!this.host?.hasAttribute("data-compact")) this.now?.setAttribute("aria-hidden", "true");
     this.stopWatching = this.source.watch({
       tick: this.sync,
       reload: () => void this.load(null),
@@ -191,7 +203,10 @@ export class CaptionPanel {
   private message(text: string): void {
     if (!this.list) return;
     this.list.replaceChildren(el("p", { class: "message" }, text));
-    if (this.now) this.now.textContent = "";
+    if (this.now) {
+      this.now.textContent = "";
+      this.now.classList.remove("note");
+    }
     this.lineEls = [];
     this.announce(text);
   }
@@ -206,12 +221,14 @@ export class CaptionPanel {
     for (const para of content.paras) {
       const p = el("p", { class: "para" });
       const first = para[0]!;
-      const { text, label } = this.source.paraButton(first);
-      const jump = button(text, () => this.seek(first));
-      jump.classList.add("time");
-      jump.setAttribute("aria-label", label);
-      jump.setAttribute("data-no-ruby", "");
-      p.append(jump);
+      if (!content.unsynced) {
+        const { text, label } = this.source.paraButton(first);
+        const jump = button(text, () => this.seek(first));
+        jump.classList.add("time");
+        jump.setAttribute("aria-label", label);
+        jump.setAttribute("data-no-ruby", "");
+        p.append(jump);
+      }
       para.forEach((i, n) => {
         if (n > 0 && this.source.site === "spotify") p.append(el("br", {}));
         const span = el("span", { class: "cue", "data-i": String(i) }, content.lines[i]!);
@@ -270,6 +287,7 @@ export class CaptionPanel {
   }
 
   private onListClick = (e: Event): void => {
+    if (this.content?.unsynced) return;
     const cue = (e.target as Element).closest<HTMLElement>(".cue");
     const i = Number(cue?.dataset.i);
     if (cue && Number.isFinite(i) && this.content?.lines[i] !== undefined) this.seek(i);

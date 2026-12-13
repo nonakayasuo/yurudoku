@@ -46,6 +46,7 @@ theLetter・Substack・note のようなプラットフォームでは、書き�
 - 歌詞画面（`[data-testid="lyrics-button"]` で開く）の各行が `[data-testid="lyrics-line"]`。歌詞は画面に出ているものを読むだけで、保存・送信はしない（公開 API や非公開 API は使わない）
 - 時刻はページに出ていない。いまの行は Spotify が付ける色で見分ける：`--lyrics-color-active` の色の行のうち、歌い終えた行（`--lyrics-color-passed`）と同じ色なら最後の行、違えば最初の行。300ms ごとに確かめ、行が入れ替わったら（曲が変わったら）読み直す
 - 位置の移動は、元の行をクリックして Spotify に頼む
+- 曲と同期されていない歌詞もある（例：「この歌詞はまだ曲と同期されていません。」と出る曲）。そのときは行がクリックできない（cursor が pointer でない）ので、それで見分け、全文だけを出して理由を表示する。「ここから」も出さない
 - 空行と「♪」だけの行は段落の区切り。段落は最大 8 行
 - パネル（`CaptionPanel`）は YouTube と共通で、取り方（`CaptionSource`）だけを差し替える
 - 検査は架空のページ（`test/fixtures/spotify-lyrics.html`、歌詞も架空）で行う

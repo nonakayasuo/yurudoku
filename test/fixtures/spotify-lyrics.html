@@ -9,6 +9,7 @@
   .lyrics [data-testid="lyrics-line"] { color: var(--lyrics-color-inactive); cursor: pointer; }
   .lyrics [data-testid="lyrics-line"].passed { color: var(--lyrics-color-passed); }
   .lyrics [data-testid="lyrics-line"].active { color: var(--lyrics-color-active); }
+  .unsynced [data-testid="lyrics-line"] { cursor: auto; }
 </style>
 </head>
 <body>
@@ -38,15 +39,24 @@
     if (!open) { main.replaceChildren(Object.assign(document.createElement("p"), { textContent: "見本の曲" })); return; }
     // 本物と同じく、少し遅れて歌詞画面が出る
     setTimeout(() => {
+      // ?unsynced のときは、本物の「曲と同期されていない歌詞」と同じく、上に注意書きを出し、行はクリックできない
+      const unsynced = location.search.includes("unsynced");
       const box = document.createElement("div");
-      box.className = "lyrics";
+      box.className = unsynced ? "lyrics unsynced" : "lyrics";
+      if (unsynced) {
+        const wrap = document.createElement("div");
+        wrap.append(Object.assign(document.createElement("p"), { textContent: "この歌詞はまだ曲と同期されていません。" }));
+        box.append(wrap);
+      }
       LYRICS.forEach((text, i) => {
         const line = document.createElement("div");
         line.dataset.testid = "lyrics-line";
         line.dir = "auto";
         line.textContent = text;
-        line.addEventListener("click", () => window.__setActive(i)); // 行をクリックするとそこへ移動する
-        box.append(line);
+        if (!unsynced) line.addEventListener("click", () => window.__setActive(i)); // 行をクリックするとそこへ移動する
+        const holder = document.createElement("div");
+        holder.append(line);
+        box.append(holder);
       });
       main.replaceChildren(box);
       paint();

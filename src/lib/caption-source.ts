@@ -15,6 +15,8 @@ export interface SourceContent {
   track: string | null;
   /** lines が空のときに出す文 */
   empty?: string;
+  /** いまの行を追いかけられない・位置を移動できないとき（同期されていない歌詞など）、その理由 */
+  unsynced?: string;
 }
 
 export interface SourceEvents {

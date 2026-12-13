@@ -63,6 +63,7 @@ button[aria-expanded="true"] { background: var(--fg); color: var(--bg); }
   font-size: calc(var(--fs) * 1.25); line-height: 1.7; letter-spacing: var(--ls);
   line-break: strict; overflow-wrap: anywhere;
 }
+.now.note { font-size: 15px; line-height: 1.7; letter-spacing: 0; }
 .now:empty::before { content: attr(data-empty); color: var(--muted); font-size: .7em; }
 
 .list {

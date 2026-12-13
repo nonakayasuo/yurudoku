@@ -291,6 +291,25 @@ def check_spotify(browser, out: Path | None) -> None:
             ok("[Spotify] Esc で閉じ、開いた歌詞画面も元に戻す") if st == [True, "false"] else fail(f"[Spotify] 閉じ方がおかしい {st}")
         page.close()
 
+    # 曲と同期されていない歌詞：全文は出し、追いかけられない理由を出す。「ここから」は出さない
+    page = new_page(browser, 1280, 800)
+    open_reader(page, SPOTIFY_URL + "?unsynced", settings={"theme": "light"})
+    page.wait_for_selector(f"{panel} >> .cue", timeout=15000)
+    info = page.evaluate(f"""() => {{ const r = {shadow};
+      return {{ cues: r.querySelectorAll('.cue').length, buttons: r.querySelectorAll('.time').length,
+                note: r.querySelector('.now').textContent, hidden: r.querySelector('.now').getAttribute('aria-hidden') }}; }}""")
+    good = info["cues"] == 7 and info["buttons"] == 0 and "同期されていません" in info["note"] and info["hidden"] is None
+    ok(f"[Spotify:同期なし] 全文 {info['cues']} 行と「{info['note']}」を表示") if good else fail(f"[Spotify:同期なし] 表示がおかしい {info}")
+    page.evaluate(AXE)
+    v = page.evaluate(
+        """async (tags) => (await axe.run({ include: [['yurudoku-captions']] }, { runOnly: { type: 'tag', values: tags } })).violations.map(v => v.id)""",
+        WCAG_TAGS,
+    )
+    ok("[axe:Spotify:同期なし] WCAG 違反なし") if not v else fail(f"[axe:Spotify:同期なし] {v}")
+    if out:
+        page.screenshot(path=str(out / "spotify-unsynced.png"))
+    page.close()
+
 
 def check_youtube_fullscreen(page, out: Path | None) -> None:
     state = """() => {

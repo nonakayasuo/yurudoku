@@ -67,6 +67,20 @@ export function activeIndex(colors: string[], active: string, passed: string): n
   return found;
 }
 
+/** 歌詞の上に Spotify が出す「この歌詞はまだ曲と同期されていません。」などの文（言語は Spotify の設定どおり） */
+function unsyncedNotice(firstLine: HTMLElement): string | null {
+  // 歌詞の行の少し上の階層に、行とは別の <p> として出ている
+  let box: HTMLElement | null = firstLine.parentElement;
+  for (let i = 0; i < 4 && box; i++, box = box.parentElement) {
+    const p = Array.from(box.querySelectorAll("p")).find((e) => !e.closest(LINE) && e.textContent?.trim());
+    if (p) {
+      const text = p.textContent!.trim();
+      return /[。.!！]$/.test(text) ? text : `${text}。`;
+    }
+  }
+  return null;
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function spotifySource(): CaptionSource {
@@ -105,7 +119,12 @@ export function spotifySource(): CaptionSource {
       orig = grouped.orig;
       lines = grouped.lines;
       signature = sign(els);
-      return { lines: grouped.lines, paras: grouped.paras, tracks: [], track: null };
+      // 曲と同期されていない歌詞は、行がクリックできない（いまの行の色も動かない）
+      const synced = els.some((e) => e.textContent?.trim() && getComputedStyle(e).cursor === "pointer");
+      const unsynced = synced
+        ? undefined
+        : `${unsyncedNotice(els[0]!) ?? "この歌詞は Spotify で曲と同期されていません。"}そのため、いまの行は追いかけられません。`;
+      return { lines: grouped.lines, paras: grouped.paras, tracks: [], track: null, unsynced };
     },
     current() {
       const els = domLines();
