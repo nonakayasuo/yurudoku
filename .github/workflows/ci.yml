@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: "22"
       - run: bun scripts/ai-scan.ts
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: a11y-reports
