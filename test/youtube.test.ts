@@ -59,6 +59,9 @@ test("isYouTubeWatch", () => {
   expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/weathernews/live" })).toBe(true);
   expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/channel/UC123/live" })).toBe(true);
   expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/@ABCNews/videos" })).toBe(false);
+  // ショート
+  expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/shorts/rQhIms30364" })).toBe(true);
+  expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/shorts/" })).toBe(false);
 });
 
 test("cuesFrom は理由つきで失敗を伝える", () => {

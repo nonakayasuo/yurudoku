@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ゆる読（yurudoku）",
   "short_name": "ゆる読",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "ニュースレターやブログを、読み上げ・文字の大きさ・書体・ルビ・背景色を変えて「ゆるく」読めるようにします。YouTube の字幕と Spotify の歌詞も読みやすく表示します。",
   "icons": {
     "16": "icons/icon-16.png",

@@ -34,7 +34,9 @@ export interface CaptionInfo {
 export function isYouTubeWatch(loc: Pick<Location, "hostname" | "pathname">): boolean {
   return (
     /(^|\.)youtube\.com$/.test(loc.hostname) &&
-    (loc.pathname === "/watch" || /^\/live\/[\w-]+$/.test(loc.pathname) || /^\/[^/]+(\/[^/]+)?\/live$/.test(loc.pathname))
+    (loc.pathname === "/watch" ||
+      /^\/(live|shorts)\/[\w-]+$/.test(loc.pathname) ||
+      /^\/[^/]+(\/[^/]+)?\/live$/.test(loc.pathname))
   );
 }
 
@@ -53,7 +55,8 @@ export async function captionInfoInPage(lang: string | null): Promise<CaptionInf
     loadModule?: (m: string) => void;
     setOption?: (m: string, k: string, v: unknown) => void;
   };
-  const player = document.querySelector<Player>("#movie_player");
+  // ショート（/shorts/動画ID）は別のプレーヤー（#shorts-player）で再生している
+  const player = document.querySelector<Player>(location.pathname.startsWith("/shorts/") ? "#shorts-player" : "#movie_player");
   const response = player?.getPlayerResponse?.();
   const videoId: string | null = response?.videoDetails?.videoId ?? null;
   // ライブ配信中は字幕データをまとめて取れない（プレーヤーに出る字幕を読む）
@@ -86,7 +89,7 @@ export async function captionInfoInPage(lang: string | null): Promise<CaptionInf
 
   let url = find();
   if (!url) {
-    const button = document.querySelector(".ytp-subtitles-button");
+    const button = player.querySelector(".ytp-subtitles-button") ?? document.querySelector(".ytp-subtitles-button");
     const wasOn = button?.getAttribute("aria-pressed") === "true";
     // 記録が上限で落ちないように広げる（既定は 250 件）
     performance.setResourceTimingBufferSize?.(5000);
@@ -229,7 +232,11 @@ export function youtubeSource(): CaptionSource {
 }
 
 let cues: Cue[] = [];
-const video = () => document.querySelector<HTMLVideoElement>("#movie_player video, video");
+/** いま再生している動画（ショートは #shorts-player の中） */
+export const video = (): HTMLVideoElement | null =>
+  document.querySelector<HTMLVideoElement>(
+    location.pathname.startsWith("/shorts/") ? "#shorts-player video" : "#movie_player video",
+  ) ?? document.querySelector<HTMLVideoElement>("video");
 
 function vodContent(info: CaptionInfo): SourceContent {
   const tracks = info.tracks.map((t) => ({ id: t.lang, name: t.name }));
@@ -256,10 +263,18 @@ function vodSource(): CaptionSource {
       v?.addEventListener("seeked", tick);
       const onNavigate = () => (isYouTubeWatch(location) ? reload() : close());
       document.addEventListener("yt-navigate-finish", onNavigate);
+      // ショートはスワイプで次の動画に移っても yt-navigate-finish が来ないことがあるので、URL も見張る
+      let href = location.href;
+      const timer = window.setInterval(() => {
+        if (location.href === href) return;
+        href = location.href;
+        onNavigate();
+      }, 700);
       return () => {
         v?.removeEventListener("timeupdate", tick);
         v?.removeEventListener("seeked", tick);
         document.removeEventListener("yt-navigate-finish", onNavigate);
+        clearInterval(timer);
       };
     },
     seek(i) {

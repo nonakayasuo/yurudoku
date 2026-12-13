@@ -1,5 +1,5 @@
 import type { CaptionSource } from "./caption-source";
-import { formatTime, isYouTubeWatch, tidy } from "./youtube";
+import { formatTime, isYouTubeWatch, tidy, video } from "./youtube";
 
 /**
  * ライブ配信の字幕。
@@ -43,7 +43,6 @@ export class LiveCaptionTracker {
 const PARA_GAP_MS = 4000;
 const PARA_LINES = 5;
 
-const video = () => document.querySelector<HTMLVideoElement>("#movie_player video, video");
 const ccButton = () => document.querySelector<HTMLElement>(".ytp-subtitles-button");
 
 /**
