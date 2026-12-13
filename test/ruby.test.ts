@@ -63,7 +63,10 @@ test("rubySegments は振らない部分をつなげる", () => {
     { surface: "で", reading: "デ" },
     { surface: "練習", reading: "レンシュウ" },
   ];
-  expect(rubySegments(tokens, 1)).toEqual([{ text: "学校で" }, { text: "練習", ruby: "れんしゅう" }]);
+  expect(rubySegments(tokens, 1)).toEqual([
+    { text: "学校で" },
+    { text: "練習", ruby: "れんしゅう", word: "練習", wordReading: "れんしゅう" },
+  ]);
 });
 
 describe("applyRuby", () => {
@@ -81,7 +84,7 @@ describe("applyRuby", () => {
     div.innerHTML = "<p>漢字を読む</p><pre>漢字を読む</pre>";
     expect(applyRuby(div, fake, 0)).toBe(1);
     expect(div.innerHTML).toBe(
-      '<p><ruby>漢字<rp aria-hidden="true">（</rp><rt aria-hidden="true">かんじ</rt><rp aria-hidden="true">）</rp></ruby>を<ruby>読<rp aria-hidden="true">（</rp><rt aria-hidden="true">よ</rt><rp aria-hidden="true">）</rp></ruby>む</p><pre>漢字を読む</pre>',
+      '<p><ruby data-word="漢字" data-reading="かんじ">漢字<rp aria-hidden="true">（</rp><rt aria-hidden="true">かんじ</rt><rp aria-hidden="true">）</rp></ruby>を<ruby data-word="読む" data-reading="よむ">読<rp aria-hidden="true">（</rp><rt aria-hidden="true">よ</rt><rp aria-hidden="true">）</rp></ruby>む</p><pre>漢字を読む</pre>',
     );
   });
 

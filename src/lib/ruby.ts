@@ -6,6 +6,8 @@ import { kanjiGrade } from "./kanji-grades";
 export interface Token {
   surface: string;
   reading?: string;
+  /** 利用者が直した読み */
+  fixed?: boolean;
 }
 
 export type Tokenize = (text: string) => Token[];
@@ -14,6 +16,10 @@ export type Tokenize = (text: string) => Token[];
 export interface Segment {
   text: string;
   ruby?: string;
+  /** ルビを振った語（形態素）とその読み（ひらがな）。「読みを直す」で使う */
+  word?: string;
+  wordReading?: string;
+  fixed?: boolean;
 }
 
 const KANJI_CHAR = "\\p{Script=Han}々〆ヶ";
@@ -66,8 +72,14 @@ export function needsRuby(kanji: string, level: number): boolean {
 export function rubySegments(tokens: Token[], level: number): Segment[] {
   const out: Segment[] = [];
   for (const token of tokens) {
-    for (const seg of alignReading(token.surface, token.reading)) {
-      const s = seg.ruby && needsRuby(seg.text, level) ? seg : { text: seg.text };
+    let segs = alignReading(token.surface, token.reading);
+    // 利用者が直した読みが送り仮名と合わないときは、語全体に振る（直した読みを必ず見せる）
+    if (token.fixed && token.reading && !segs.some((x) => x.ruby)) segs = [{ text: token.surface, ruby: toHiragana(token.reading) }];
+    for (const seg of segs) {
+      const s: Segment =
+        seg.ruby && needsRuby(seg.text, level)
+          ? { ...seg, word: token.surface, wordReading: toHiragana(token.reading ?? ""), fixed: token.fixed }
+          : { text: seg.text };
       const last = out.at(-1);
       if (!s.ruby && last && !last.ruby) last.text += s.text;
       else out.push({ ...s });
@@ -105,15 +117,22 @@ export function applyRuby(root: Element, tokenize: Tokenize, level: number): num
     const segs = rubySegments(tokens, level);
     if (!segs.some((s) => s.ruby)) continue;
     const frag = doc.createDocumentFragment();
-    for (const seg of segs) frag.append(seg.ruby ? rubyElement(doc, seg.text, seg.ruby) : seg.text);
+    for (const seg of segs) frag.append(seg.ruby ? rubyElement(doc, seg) : seg.text);
     node.replaceWith(frag);
     count++;
   }
   return count;
 }
 
-function rubyElement(doc: Document, base: string, reading: string): HTMLElement {
+function rubyElement(doc: Document, seg: Segment): HTMLElement {
+  const base = seg.text;
+  const reading = seg.ruby!;
   const ruby = doc.createElement("ruby");
+  if (seg.word) {
+    ruby.dataset.word = seg.word;
+    ruby.dataset.reading = seg.wordReading ?? "";
+  }
+  if (seg.fixed) ruby.dataset.fixed = "";
   const rp = (t: string) => {
     const el = doc.createElement("rp");
     el.textContent = t;

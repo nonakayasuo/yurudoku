@@ -17,6 +17,7 @@ export const CAPTION_STYLES = /* css */ `
   :host([data-compact]) { top: auto; bottom: 0; }
 }
 .list[hidden] { display: none; }
+.editwrap { flex: none; max-height: 60%; overflow: auto; padding: .75rem .75rem 0; }
 /* Spotify は上に検索バー、下に再生バーがあるので、そのあいだに置く */
 :host([data-site="spotify"]) { top: 64px; bottom: 96px; }
 @media (max-width: 1000px) {

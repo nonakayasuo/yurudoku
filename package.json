@@ -1,6 +1,6 @@
 {
   "name": "yurudoku",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "ニュースレターやブログを「ゆるく」読むためのブラウザ拡張（読み上げ・文字の調整・しおり）",
   "license": "MIT",
   "private": true,

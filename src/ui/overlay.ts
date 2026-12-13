@@ -2,7 +2,9 @@ import { extract, type Extracted } from "../lib/extract";
 import { loadFontFor } from "../lib/fonts";
 import { collectItems, type ReadItem } from "../lib/items";
 import { loadProgress, progressKey, saveProgress } from "../lib/progress";
-import { applyRuby, loadTokenizer, RUBY_LEVELS } from "../lib/ruby";
+import { applyRuby, RUBY_LEVELS } from "../lib/ruby";
+import { collectWords, loadOverrides, loadRubyTokenizer, saveOverrides } from "../lib/ruby-overrides";
+import { RUBY_EDITOR_STYLES, rubyEditor } from "./ruby-editor";
 import { readingMinutes } from "../lib/sentences";
 import {
   FONTS,
@@ -45,6 +47,8 @@ export class ReaderOverlay {
   /** ルビの付け直しが重なったとき、古いほうを捨てるための番号 */
   private rubyRun = 0;
   private notice?: HTMLElement;
+  private fixBtn?: HTMLButtonElement;
+  private rubyEdit?: HTMLElement;
   /** いま読んでいる（次に読む）文の番号 */
   private cursor = 0;
   private focusView?: HTMLElement;
@@ -87,7 +91,7 @@ export class ReaderOverlay {
     const host = document.createElement("yurudoku-reader");
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = STYLES;
+    style.textContent = STYLES + RUBY_EDITOR_STYLES;
     shadow.append(style);
 
     const dialog = el("div", { class: "yd", role: "dialog", "aria-modal": "true", "aria-label": "ゆる読モード", lang: "ja", tabindex: "-1" });
@@ -142,7 +146,7 @@ export class ReaderOverlay {
     this.host.remove();
     document.documentElement.style.overflow = this.prevOverflow;
     this.host = this.shadow = this.dialog = this.scroller = this.article = undefined;
-    this.focusView = this.focusText = this.focusCount = this.notice = undefined;
+    this.focusView = this.focusText = this.focusCount = this.notice = this.fixBtn = this.rubyEdit = undefined;
     this.extracted = this.original = undefined;
     this.rubyRun++;
     this.cursor = 0;
@@ -239,14 +243,16 @@ export class ReaderOverlay {
   private async applyRubySetting(): Promise<void> {
     const level = this.settings.ruby;
     const run = ++this.rubyRun;
+    if (this.fixBtn) this.fixBtn.hidden = level < 0;
     if (level < 0) {
+      this.closeRubyEditor(false);
       this.fillArticle(false);
       this.refreshItems();
       this.announce("");
       return;
     }
     this.announce("ルビを準備しています…");
-    const tokenize = await loadTokenizer().catch(() => null);
+    const tokenize = await loadRubyTokenizer().catch(() => null);
     if (run !== this.rubyRun || !this.article) return;
     if (!tokenize) {
       this.announce("ルビの辞書を読み込めませんでした");
@@ -257,6 +263,41 @@ export class ReaderOverlay {
     this.refreshItems();
     this.loadFont();
     this.announce("ルビを付けました");
+  }
+
+  /** 「読みを直す」欄を本文の上に開く */
+  private async openRubyEditor(): Promise<void> {
+    if (this.rubyEdit) {
+      this.rubyEdit.querySelector<HTMLElement>("h2")?.focus();
+      return;
+    }
+    if (!this.article || !this.scroller) return;
+    const overrides = await loadOverrides();
+    const wrap = el("div", { class: "content" });
+    wrap.append(
+      rubyEditor({
+        words: collectWords(this.article),
+        overrides,
+        onSave: (next) => {
+          void saveOverrides(next).then(async () => {
+            this.closeRubyEditor(true);
+            await this.applyRubySetting();
+            this.announce("読みを保存して、ルビを付け直しました");
+          });
+        },
+        onClose: () => this.closeRubyEditor(true),
+      }),
+    );
+    this.rubyEdit = wrap;
+    this.scroller.prepend(wrap);
+    this.scroller.scrollTop = 0;
+    wrap.querySelector<HTMLElement>("h2")?.focus();
+  }
+
+  private closeRubyEditor(refocus: boolean): void {
+    this.rubyEdit?.remove();
+    this.rubyEdit = undefined;
+    if (refocus) this.fixBtn?.focus();
   }
 
   /** 準備の進み具合を、画面（設定の横）と読み上げソフトの両方に知らせる */
@@ -385,6 +426,9 @@ export class ReaderOverlay {
         this.update({ ruby: Number(v) }),
       ),
     );
+    this.fixBtn = button("読みを直す", () => void this.openRubyEditor());
+    this.fixBtn.hidden = s.ruby < 0;
+    panel.append(this.fixBtn);
     // 状態は sr-only の role="status" で読み上げソフトに伝えるので、こちらは見た目だけ
     this.notice = el("span", { class: "notice", "aria-hidden": "true" });
     panel.append(this.notice);
@@ -556,7 +600,9 @@ export class ReaderOverlay {
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      this.close();
+      // 「読みを直す」欄の中では、その欄だけを閉じる
+      if (this.rubyEdit && this.rubyEdit.contains(this.shadow?.activeElement ?? null)) this.closeRubyEditor(true);
+      else this.close();
       return;
     }
     if (e.key === "Tab") this.trapFocus(e);

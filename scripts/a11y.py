@@ -186,6 +186,48 @@ def check_keyboard(page: Page) -> None:
         ok("[keyboard] Esc で閉じ、開く前のリンクにフォーカスが戻る")
 
 
+def check_ruby_editor(browser, out: Path | None) -> None:
+    host = "yurudoku-reader"
+    sr = "document.querySelector('yurudoku-reader').shadowRoot"
+    page = new_page(browser, 1100, 850)
+    open_reader(page, settings={"ruby": 0})
+    page.wait_for_selector(f"{host} >> rt", timeout=30000)
+    page.locator(f"{host} >> button:has-text('読みを直す')").click()
+    page.wait_for_selector(f"{host} >> .rubyedit")
+    st = page.evaluate(f"""() => {{ const r = {sr};
+      return {{ focus: r.activeElement?.textContent, rows: r.querySelectorAll('.rubyedit tbody tr').length,
+                first: r.querySelector('.rubyedit tbody th')?.textContent }}; }}""")
+    ok(f"[ルビ] 「読みを直す」で {st['rows']} 語の一覧が開き、見出しにフォーカス") if st["rows"] > 0 and st["focus"] == "読みを直す" else fail(f"[ルビ] 開き方がおかしい {st}")
+    run_axe(page, "読みを直す")
+    # まちがった入力 → エラーを伝える
+    first_input = page.locator(f"{host} >> .rubyedit tbody input").first
+    first_input.fill("abc")
+    page.locator(f"{host} >> button:has-text('保存してルビを付け直す')").click()
+    err = page.evaluate(f"""() => {{ const r = {sr}; const i = r.querySelector('.rubyedit tbody input');
+      return [r.querySelector('.rubyedit .error').textContent, i.getAttribute('aria-invalid'), r.activeElement === i]; }}""")
+    ok(f"[ルビ] ひらがな以外はエラー（{err[0]}）、入力欄にフォーカス") if err[1] == "true" and err[2] and "ひらがな" in err[0] else fail(f"[ルビ] エラーの伝え方がおかしい {err}")
+    if out:
+        page.screenshot(path=str(out / "ruby-editor.png"))
+    # 直して保存 → その読みでルビが付き直る
+    word = st["first"]
+    first_input.fill("テスト")
+    page.locator(f"{host} >> button:has-text('保存してルビを付け直す')").click()
+    page.wait_for_function(f"() => !{sr}.querySelector('.rubyedit') && {sr}.querySelector('ruby[data-fixed]')", timeout=30000)
+    res = page.evaluate(f"""(w) => {{ const r = {sr}; const ruby = r.querySelector('article ruby[data-fixed]');
+      return {{ word: ruby?.dataset.word, rt: [...r.querySelectorAll('article ruby[data-fixed] rt')].map(e => e.textContent).join(''),
+                focus: r.activeElement?.textContent, saved: localStorage.getItem('yurudoku:rubyOverrides') }}; }}""", word)
+    good = res["word"] == word and res["rt"].startswith("てすと") and res["focus"] == "読みを直す"
+    ok(f"[ルビ] 「{word}」を「てすと」に直して保存、ルビが付き直り、ボタンにフォーカスが戻る") if good else fail(f"[ルビ] 保存がおかしい {res}")
+    # もう一度開くと「直した読み」。Esc は欄だけを閉じる
+    page.locator(f"{host} >> button:has-text('読みを直す')").click()
+    page.wait_for_selector(f"{host} >> .rubyedit .tag")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    st2 = page.evaluate(f"() => [!!{sr}.querySelector('.rubyedit'), !!document.querySelector('yurudoku-reader')]")
+    ok("[ルビ] Esc は「読みを直す」欄だけを閉じる") if st2 == [False, True] else fail(f"[ルビ] Esc の動きがおかしい {st2}")
+    page.close()
+
+
 def check_youtube(browser, out: Path | None) -> None:
     panel = "yurudoku-captions"
     for theme in ["light", "dark", "contrast"]:
@@ -556,6 +598,9 @@ def main() -> int:
             else:
                 fail(f"[書体:{font_id}] {family} が使えない {info}")
             page.close()
+
+        print("■ ルビの読みを直す")
+        check_ruby_editor(browser, out)
 
         print("■ YouTube の字幕パネル")
         check_youtube(browser, out)

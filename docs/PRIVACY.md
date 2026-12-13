@@ -18,7 +18,7 @@
 
 | 内容 | 保存先 |
 |---|---|
-| 設定（文字の大きさ・書体・背景・読み上げの速さなど） | `chrome.storage.sync`。Chrome の同期をオンにしている場合は、利用者の Google アカウントを通じて同じ利用者のほかの端末と同期されます |
+| 設定（文字の大きさ・書体・背景・読み上げの速さなど）と、利用者が直したルビの読み | `chrome.storage.sync`。Chrome の同期をオンにしている場合は、利用者の Google アカウントを通じて同じ利用者のほかの端末と同期されます |
 | しおり（どこまで読んだか。ページの URL と位置。最大 300 件） | `chrome.storage.local`（その端末の中だけ） |
 
 これらは拡張機能を削除すると消えます。
@@ -51,7 +51,7 @@ Last updated: December 13, 2026
 yurudoku runs entirely in your browser. The developer does not collect or receive any of your data.
 
 - **What it reads**: only the tab where you press the toolbar button or the shortcut (Alt+Shift+Y). On YouTube it loads the same captions the YouTube player uses, from YouTube (for live streams, it reads the captions shown in the player). On the Spotify web player it reads the lyrics shown in the lyrics view. This content is only displayed, never stored or sent.
-- **What it stores** (in `chrome.storage`): your settings (`sync`; synced across your devices through your Google account if Chrome sync is on) and reading positions (page URL and position, up to 300, `local` only). Removed when you uninstall the extension.
+- **What it stores** (in `chrome.storage`): your settings and your ruby reading corrections (`sync`; synced across your devices through your Google account if Chrome sync is on) and reading positions (page URL and position, up to 300, `local` only). Removed when you uninstall the extension.
 - **What it sends**: nothing to the developer. No analytics, ads or tracking. Fonts and the reading dictionary are bundled. Text-to-speech uses your browser's Web Speech API; some voices (for example, voices named "Google …") may send the text being read to the voice provider. Choose an on-device voice to avoid this.
 - **Permissions**: `activeTab` and `scripting` (to open yurudoku only in the tab you choose), `storage` (settings and reading positions). No host permissions.
 - **Contact**: https://github.com/nonakayasuo/yurudoku/issues

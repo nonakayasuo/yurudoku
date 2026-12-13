@@ -1,8 +1,10 @@
 import type { CaptionSource, SourceContent } from "../lib/caption-source";
 import { loadFontFor } from "../lib/fonts";
-import { applyRuby, loadTokenizer, RUBY_LEVELS } from "../lib/ruby";
+import { applyRuby, RUBY_LEVELS } from "../lib/ruby";
+import { collectWords, loadOverrides, loadRubyTokenizer, saveOverrides } from "../lib/ruby-overrides";
 import { FONTS, loadSettings, saveSettings, THEMES, type FontId, type Settings, type ThemeId } from "../lib/settings";
 import { CAPTION_STYLES } from "./caption-styles";
+import { RUBY_EDITOR_STYLES, rubyEditor } from "./ruby-editor";
 
 /** 手でスクロールしたあと、自動で追いかけるのを止めておく時間 */
 const FOLLOW_PAUSE_MS = 8000;
@@ -31,6 +33,8 @@ export class CaptionPanel {
   private stopWatching?: () => void;
   /** ライブで、いま行を足している段落 */
   private livePara?: HTMLElement;
+  private fixBtn?: HTMLButtonElement;
+  private rubyEdit?: HTMLElement;
   private prevFocus: Element | null = null;
   private loadRun = 0;
   private media = matchMedia("(prefers-color-scheme: dark)");
@@ -57,7 +61,7 @@ export class CaptionPanel {
     host.dataset.site = this.source.site;
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = CAPTION_STYLES;
+    style.textContent = CAPTION_STYLES + RUBY_EDITOR_STYLES;
     const root = el("section", { class: "yp", role: "region", "aria-label": `ゆる読：${noun}`, lang: "ja" });
     shadow.append(style, root);
     this.host = host;
@@ -103,6 +107,9 @@ export class CaptionPanel {
         this.update({ ruby: Number(v) }),
       ),
     );
+    this.fixBtn = button("読みを直す", () => void this.openRubyEditor());
+    this.fixBtn.hidden = s.ruby < 0;
+    panel.append(this.fixBtn);
 
     // いまの行は見た目だけ（読み上げソフトには元の音声と全文がある。次々に読み上げると邪魔になる）
     this.now = el("div", { class: "now", "aria-hidden": "true", "data-empty": `（${noun}はまだありません）` });
@@ -138,6 +145,7 @@ export class CaptionPanel {
     this.contrastMedia.removeEventListener("change", this.applySettings);
     clearTimeout(this.followTimer);
     this.host.remove();
+    this.fixBtn = this.rubyEdit = undefined;
     this.host = this.shadow = this.root = this.list = this.now = this.follow = this.status = undefined;
     this.content = undefined;
     this.lineEls = [];
@@ -291,7 +299,7 @@ export class CaptionPanel {
     this.lineEls[i] = span;
     this.livePara.append(span);
     if (this.settings.ruby >= 0) {
-      void loadTokenizer()
+      void loadRubyTokenizer()
         .then((tokenize) => tokenize && applyRuby(span, tokenize, this.settings.ruby))
         .catch(() => {});
     }
@@ -307,7 +315,7 @@ export class CaptionPanel {
   private async addRuby(): Promise<void> {
     if (!this.list) return;
     this.announce("ルビを準備しています…");
-    const tokenize = await loadTokenizer().catch(() => null);
+    const tokenize = await loadRubyTokenizer().catch(() => null);
     if (!tokenize || !this.list) return;
     applyRuby(this.list, tokenize, this.settings.ruby);
     // ルビを付けたので、いまの行の表示も作り直す
@@ -421,7 +429,11 @@ export class CaptionPanel {
     void saveSettings(this.settings);
     this.applySettings();
     if (patch.font !== undefined && this.list) void loadFontFor(this.settings.font, this.list.textContent ?? "");
-    if (patch.ruby !== undefined && this.content?.lines.length) void this.render();
+    if (patch.ruby !== undefined) {
+      if (this.fixBtn) this.fixBtn.hidden = this.settings.ruby < 0;
+      if (this.settings.ruby < 0) this.closeRubyEditor(false);
+      if (this.content?.lines.length) void this.render();
+    }
   }
 
   private applySettings = (): void => {
@@ -435,6 +447,40 @@ export class CaptionPanel {
     r.dataset.theme =
       s.theme !== "auto" ? s.theme : this.contrastMedia.matches ? "contrast" : this.media.matches ? "dark" : "light";
   };
+
+  /** 「読みを直す」欄を全文の上に開く */
+  private async openRubyEditor(): Promise<void> {
+    if (this.rubyEdit) {
+      this.rubyEdit.querySelector<HTMLElement>("h2")?.focus();
+      return;
+    }
+    if (!this.list || !this.root) return;
+    const overrides = await loadOverrides();
+    const wrap = el("div", { class: "editwrap" });
+    wrap.append(
+      rubyEditor({
+        words: collectWords(this.list),
+        overrides,
+        onSave: (next) => {
+          void saveOverrides(next).then(async () => {
+            this.closeRubyEditor(true);
+            if (this.content?.lines.length) await this.render();
+            this.announce("読みを保存して、ルビを付け直しました");
+          });
+        },
+        onClose: () => this.closeRubyEditor(true),
+      }),
+    );
+    this.rubyEdit = wrap;
+    this.list.before(wrap);
+    wrap.querySelector<HTMLElement>("h2")?.focus();
+  }
+
+  private closeRubyEditor(refocus: boolean): void {
+    this.rubyEdit?.remove();
+    this.rubyEdit = undefined;
+    if (refocus) this.fixBtn?.focus();
+  }
 
   private announce(text: string): void {
     if (this.status) this.status.textContent = text;
