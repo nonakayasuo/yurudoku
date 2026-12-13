@@ -63,7 +63,7 @@ Spotify の Web プレーヤー（open.spotify.com）でゆる読を開くと、
 
 - **見えているものだけを読む**：ページに表示されている内容だけを使います。有料部分など、読者に見えていない内容を取り出すことはしません
 - **権限は最小限**：ボタンを押したタブにだけ働きます（`activeTab`）。すべてのサイトの閲覧権限は求めません
-- **外に送らない**：記事の内容や読書の記録はどこにも送りません。設定は Chrome の同期、しおりは端末の中に保存します
+- **外に送らない**：記事の内容や読書の記録はどこにも送りません。設定は Chrome の同期、しおりは端末の中に保存します（[プライバシーポリシー](docs/PRIVACY.md)）
 - **ゆる読の画面自体もアクセシブルに**：WCAG 2.2 AA を満たすように作り、CI で毎回検査しています（下の「アクセシビリティ」）
 
 ## アクセシビリティ
@@ -105,6 +105,8 @@ bun run typecheck
 bun run a11y        # アクセシビリティ検査（Python の Playwright が要る: pip install playwright && python -m playwright install chromium）
 bun run watch       # src を見張ってビルドし直す
 python3 scripts/smoke.py URL ...   # 実際の記事ページで開けるか確認（Playwright）
+bun run store-assets  # アイコン（src/icons）とストア用の画像（store/）を作り直す
+bun run package     # Chrome ウェブストアに出す zip を作る（手順は docs/STORE.md）
 ```
 
 | 場所 | 中身 |
@@ -116,6 +118,7 @@ python3 scripts/smoke.py URL ...   # 実際の記事ページで開けるか確�
 | `src/lib/items.ts` | 読み上げの単位とハイライトの範囲 |
 | `src/lib/tts.ts` | 読み上げ（Web Speech API） |
 | `src/ui/overlay.ts` | ゆる読モードの画面 |
+| `src/ui/caption-panel.ts` | YouTube の字幕・Spotify の歌詞パネル（取り方は `src/lib/youtube.ts`・`youtube-live.ts`・`spotify.ts`） |
 
 これからの予定は [docs/DESIGN.md](docs/DESIGN.md) にあります。
 

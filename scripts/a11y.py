@@ -91,8 +91,10 @@ def new_page(browser, width=1100, height=850) -> Page:
     return page
 
 
-def open_reader(page: Page, url=ARTICLE_URL, settings: dict | None = None) -> None:
+def open_reader(page: Page, url=ARTICLE_URL, settings: dict | None = None, prepare=None) -> None:
     page.goto(url)
+    if prepare:
+        prepare(page)
     if settings is not None:
         page.evaluate("s => localStorage.setItem('yurudoku:settings', JSON.stringify(s))", settings)
     page.evaluate("b => { window.__YURUDOKU_ASSET_BASE__ = b }", ASSET_BASE)

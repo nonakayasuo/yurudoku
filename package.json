@@ -1,6 +1,6 @@
 {
   "name": "yurudoku",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "ニュースレターやブログを「ゆるく」読むためのブラウザ拡張（読み上げ・文字の調整・しおり）",
   "license": "MIT",
   "private": true,
@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "a11y": "bun scripts/build.ts && python3 scripts/a11y.py",
     "dev": "bun scripts/build.ts && python3 scripts/dev.py",
-    "ai-scan": "bun scripts/build.ts && bun scripts/ai-scan.ts"
+    "ai-scan": "bun scripts/build.ts && bun scripts/ai-scan.ts",
+    "store-assets": "bun run build && python3 scripts/store-assets.py",
+    "package": "bun run build && cd dist && rm -f ../yurudoku-$npm_package_version.zip && zip -qr ../yurudoku-$npm_package_version.zip . -x '.*' && cd .. && ls -lh yurudoku-$npm_package_version.zip"
   },
   "dependencies": {
     "@fontsource/biz-udpgothic": "^5.3.1",

@@ -25,6 +25,7 @@ async function build(): Promise<boolean> {
     return false;
   }
   await cp(join(root, "src/manifest.json"), join(dist, "manifest.json"));
+  await cp(join(root, "src/icons"), join(dist, "icons"), { recursive: true });
   await copyFonts();
   await cp(join(root, "THIRD_PARTY_NOTICES.md"), join(dist, "THIRD_PARTY_NOTICES.md"));
   await cp(join(root, "LICENSE"), join(dist, "LICENSE"));
