@@ -8,13 +8,42 @@
   <video style="width:640px;height:360px" muted></video>
   <button class="ytp-subtitles-button" aria-pressed="false" aria-label="字幕">字幕</button>
   <button class="ytp-fullscreen-button" aria-label="全画面">全画面</button>
+  <div class="ytp-caption-window-container"></div>
 </div>
 <h1>見本の動画</h1>
 <script>
   // プレーヤーの関数のまね。字幕を読み込ませると、付加情報つきの URL で字幕を取りにいく
   const player = document.getElementById("movie_player");
+  // ?live のときはライブ配信中のふり。字幕は __captions(行の配列) で、プレーヤーの字幕欄に出す
+  const isLive = location.search.includes("live");
+  // hint を付けると、本物と同じく字幕をオンにした直後の案内の窓（上・画面の言語）も出す
+  const captionWindow = (lines, cls, lang) => {
+    const win = document.createElement("div");
+    win.className = cls;
+    win.setAttribute("lang", lang);
+    const text = document.createElement("span");
+    text.className = "captions-text";
+    text.append(...lines.map((t) => {
+      const line = document.createElement("span");
+      line.className = "caption-visual-line";
+      const seg = document.createElement("span");
+      seg.className = "ytp-caption-segment";
+      seg.textContent = t;
+      line.append(seg);
+      return line;
+    }));
+    win.append(text);
+    return win;
+  };
+  window.__captions = (lines, hint = false) => {
+    const box = document.querySelector(".ytp-caption-window-container");
+    const wins = [];
+    if (hint) wins.push(captionWindow(["日本語", " をクリックして設定"], "caption-window ytp-caption-window-top", "ja"));
+    if (lines.length) wins.push(captionWindow(lines, "caption-window", "ja"));
+    box.replaceChildren(...wins);
+  };
   player.getPlayerResponse = () => ({
-    videoDetails: { videoId: "fixture" },
+    videoDetails: { videoId: "fixture", isLive },
     captions: { playerCaptionsTracklistRenderer: { captionTracks: [
       { languageCode: "ja", kind: "asr", name: { simpleText: "日本語 (自動生成)" }, baseUrl: "/api/timedtext?v=fixture&lang=ja&kind=asr" },
       { languageCode: "en", name: { simpleText: "英語" }, baseUrl: "/api/timedtext?v=fixture&lang=en" },

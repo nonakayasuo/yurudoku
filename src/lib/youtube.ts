@@ -1,3 +1,6 @@
+import type { CaptionSource, SourceContent } from "./caption-source";
+import { liveSource } from "./youtube-live";
+
 /** 字幕の1行（時刻はミリ秒） */
 export interface Cue {
   start: number;
@@ -23,10 +26,16 @@ export interface CaptionInfo {
   body?: string;
   /** 取れなかったときの理由（画面に出す） */
   error?: string;
+  /** ライブ配信中 */
+  live?: boolean;
 }
 
+/** 動画ページか。ライブ配信は /live/動画ID や /@チャンネル/live の形でも開く */
 export function isYouTubeWatch(loc: Pick<Location, "hostname" | "pathname">): boolean {
-  return /(^|\.)youtube\.com$/.test(loc.hostname) && loc.pathname === "/watch";
+  return (
+    /(^|\.)youtube\.com$/.test(loc.hostname) &&
+    (loc.pathname === "/watch" || /^\/live\/[\w-]+$/.test(loc.pathname) || /^\/[^/]+(\/[^/]+)?\/live$/.test(loc.pathname))
+  );
 }
 
 /**
@@ -47,6 +56,8 @@ export async function captionInfoInPage(lang: string | null): Promise<CaptionInf
   const player = document.querySelector<Player>("#movie_player");
   const response = player?.getPlayerResponse?.();
   const videoId: string | null = response?.videoDetails?.videoId ?? null;
+  // ライブ配信中は字幕データをまとめて取れない（プレーヤーに出る字幕を読む）
+  if (response?.videoDetails?.isLive) return { tracks: [], lang: null, url: null, videoId, live: true };
   const list: any[] = response?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
   const tracks: CaptionTrack[] = list.map((t) => ({
     lang: t.languageCode,
@@ -117,7 +128,7 @@ export function parseJson3(data: unknown): Cue[] {
 
 const CJK = "\\u3000-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef";
 
-function tidy(raw: string): string {
+export function tidy(raw: string): string {
   return raw
     .replace(/\s*\n+\s*/g, " ")
     .replace(new RegExp(`([${CJK}]) (?=[${CJK}])`, "g"), "$1")
@@ -195,29 +206,55 @@ export function cuesFrom(info: CaptionInfo): Cue[] {
   }
 }
 
-/** YouTube の動画ページの字幕 */
-export function youtubeSource(): import("./caption-source").CaptionSource {
-  let cues: Cue[] = [];
-  const video = () => document.querySelector<HTMLVideoElement>("#movie_player video, video");
+/** YouTube の動画ページの字幕。ライブ配信中なら、プレーヤーに出る字幕を読む形（youtube-live）に切り替える */
+export function youtubeSource(): CaptionSource {
+  const vod = vodSource();
+  const live = liveSource();
+  let mode: CaptionSource = vod;
   return {
     noun: "字幕",
     site: "youtube",
     async load(track) {
       const info = await getCaptionInfo(track);
-      const tracks = info.tracks.map((t) => ({ id: t.lang, name: t.name }));
-      const base = { tracks, track: info.lang, lines: [] as string[], paras: [] as number[][] };
-      cues = [];
-      if (!info.tracks.length && !info.error) return { ...base, empty: "この動画には字幕がありません。" };
-      cues = cuesFrom(info);
-      if (!cues.length) return { ...base, empty: "字幕を取得できませんでした。動画を再生してから、もう一度ゆる読を開いてください。" };
-      return { ...base, lines: cues.map((c) => c.text), paras: groupParagraphs(cues) };
+      mode.dispose?.();
+      mode = info.live ? live : vod;
+      return info.live ? live.load(track) : vodContent(info);
+    },
+    current: () => mode.current(),
+    watch: (events) => mode.watch(events),
+    seek: (i) => mode.seek(i),
+    paraButton: (i) => mode.paraButton(i),
+    dispose: () => mode.dispose?.(),
+  };
+}
+
+let cues: Cue[] = [];
+const video = () => document.querySelector<HTMLVideoElement>("#movie_player video, video");
+
+function vodContent(info: CaptionInfo): SourceContent {
+  const tracks = info.tracks.map((t) => ({ id: t.lang, name: t.name }));
+  const base = { tracks, track: info.lang, lines: [] as string[], paras: [] as number[][] };
+  cues = [];
+  if (!info.tracks.length && !info.error) return { ...base, empty: "この動画には字幕がありません。" };
+  cues = cuesFrom(info);
+  if (!cues.length) return { ...base, empty: "字幕を取得できませんでした。動画を再生してから、もう一度ゆる読を開いてください。" };
+  return { ...base, lines: cues.map((c) => c.text), paras: groupParagraphs(cues) };
+}
+
+/** ふつうの動画：字幕データをまとめて取り、再生位置で追いかける */
+function vodSource(): CaptionSource {
+  return {
+    noun: "字幕",
+    site: "youtube",
+    async load(track) {
+      return vodContent(await getCaptionInfo(track));
     },
     current: () => cueIndexAt(cues, (video()?.currentTime ?? 0) * 1000),
     watch({ tick, reload, close }) {
       const v = video();
       v?.addEventListener("timeupdate", tick);
       v?.addEventListener("seeked", tick);
-      const onNavigate = () => (location.pathname === "/watch" ? reload() : close());
+      const onNavigate = () => (isYouTubeWatch(location) ? reload() : close());
       document.addEventListener("yt-navigate-finish", onNavigate);
       return () => {
         v?.removeEventListener("timeupdate", tick);

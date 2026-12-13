@@ -39,7 +39,9 @@ theLetter・Substack・note のようなプラットフォームでは、書き�
 - `captionTracks[].baseUrl` を直接取りにいっても、いまの YouTube は**空の応答**を返す。プレーヤーに字幕を読み込ませ（`setOption("captions", "track", …)`）、プレーヤーが使った URL（付加情報 `pot` つき）を `performance` の記録から見つけて、`fmt=json3` で読み直す
 - 自動操作のブラウザ（Playwright など）では、プレーヤー自身にも空の応答が返る。検査は架空のページ（`test/fixtures/youtube-watch.html`）で行い、本物の YouTube では人が確かめる
 - 全画面：全画面になった要素の外は描かれないので、`fullscreenchange` でパネルをその要素の中へ移し、抜けたら body へ戻す（フォーカスとスクロール位置は保つ）。動画を広く見られるよう、全文をたたんでいまの字幕だけにできる（そのときだけ、いまの字幕を aria-live で伝える）
-- 残り：ライブ配信は未対応
+- ライブ配信（v0.4）：字幕データはまとめて取れない（`videoDetails.isLive`）。プレーヤーの字幕を表示させ（字幕ボタンを押して `aria-pressed` が true になったかで確かめる。ボタンの名前「字幕を利用できません」はあてにならない）、`.caption-window` の `.caption-visual-line` を MutationObserver で読む。いまの1行目に続いていない行を「流れて消えた＝確定」として全文に足す（自動字幕のロールアップも、ニュースのポップオン字幕も同じ考え方で扱える）。字幕をオンにした直後に出る案内の窓（`.ytp-caption-window-top`、lang は画面の言語）は読まない
+- ライブの URL は `/watch` のほか `/live/動画ID`、`/@チャンネル/live` もある
+- 確定した行には、その字幕が出はじめた再生位置を覚えておき、時刻ボタンで巻き戻せる（巻き戻せないライブでは動かない）
 
 ### Spotify の歌詞の取り方（2026-12 時点）
 

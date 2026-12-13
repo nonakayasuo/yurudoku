@@ -29,6 +29,8 @@ export class CaptionPanel {
   private following = true;
   private followTimer = 0;
   private stopWatching?: () => void;
+  /** ライブで、いま行を足している段落 */
+  private livePara?: HTMLElement;
   private prevFocus: Element | null = null;
   private loadRun = 0;
   private media = matchMedia("(prefers-color-scheme: dark)");
@@ -164,6 +166,19 @@ export class CaptionPanel {
     if (run !== this.loadRun || !this.list) return;
     this.content = content;
     this.fillTracks(content);
+    if (content.live) {
+      // ライブ：行はあとから届く。待っているあいだはその旨を出す
+      this.message(content.waiting ?? `${noun}を待っています…`);
+      this.livePara = undefined;
+      this.stopWatching = this.source.watch({
+        tick: this.sync,
+        reload: () => void this.load(null),
+        close: () => this.close(),
+        append: this.appendLine,
+        interim: this.showInterim,
+      });
+      return;
+    }
     if (!content.lines.length) {
       this.message(content.empty ?? `${noun}がありません。`);
       return;
@@ -186,6 +201,8 @@ export class CaptionPanel {
       tick: this.sync,
       reload: () => void this.load(null),
       close: () => this.close(),
+      append: () => {},
+      interim: () => {},
     });
     const name = content.tracks.find((t) => t.id === content.track)?.name ?? noun;
     this.announce(`${name}を読み込みました（${content.lines.length} 行）`);
@@ -231,6 +248,7 @@ export class CaptionPanel {
       }
       para.forEach((i, n) => {
         if (n > 0 && this.source.site === "spotify") p.append(el("br", {}));
+        else if (n > 0 && content.live) p.append(" ");
         const span = el("span", { class: "cue", "data-i": String(i) }, content.lines[i]!);
         this.lineEls[i] = span;
         p.append(span);
@@ -238,11 +256,53 @@ export class CaptionPanel {
       frag.append(p);
     }
     list.replaceChildren(frag);
+    this.livePara = (list.lastElementChild as HTMLElement | null) ?? undefined;
     this.current = -1;
     if (this.settings.ruby >= 0) await this.addRuby();
     void loadFontFor(this.settings.font, list.textContent ?? "");
     this.sync();
   }
+
+  /** ライブ：確定した行を全文の最後に足す */
+  private appendLine = (text: string, newPara: boolean): void => {
+    const list = this.list;
+    const content = this.content;
+    if (!list || !content) return;
+    list.querySelector(":scope > .message")?.remove();
+    const i = content.lines.length;
+    content.lines.push(text);
+    if (newPara || !this.livePara) {
+      const p = el("p", { class: "para" });
+      const { text: label, label: name } = this.source.paraButton(i);
+      const jump = button(label, () => this.seek(i));
+      jump.classList.add("time");
+      jump.setAttribute("aria-label", name);
+      jump.setAttribute("data-no-ruby", "");
+      p.append(jump);
+      list.append(p);
+      this.livePara = p;
+      content.paras.push([i]);
+    } else {
+      content.paras[content.paras.length - 1]!.push(i);
+      // 自動字幕には句読点がないので、行のあいだに空白を入れて区切りを見せる
+      this.livePara.append(" ");
+    }
+    const span = el("span", { class: "cue", "data-i": String(i) }, text);
+    this.lineEls[i] = span;
+    this.livePara.append(span);
+    if (this.settings.ruby >= 0) {
+      void loadTokenizer()
+        .then((tokenize) => tokenize && applyRuby(span, tokenize, this.settings.ruby))
+        .catch(() => {});
+    }
+    void loadFontFor(this.settings.font, text);
+    if (this.following) list.scrollTop = list.scrollHeight;
+  };
+
+  /** ライブ：いま画面に出ている字幕を大きく出す */
+  private showInterim = (text: string): void => {
+    if (this.now && this.now.textContent !== text) this.now.textContent = text;
+  };
 
   private async addRuby(): Promise<void> {
     if (!this.list) return;
@@ -304,6 +364,10 @@ export class CaptionPanel {
     clearTimeout(this.followTimer);
     this.following = true;
     if (this.follow) this.follow.hidden = true;
+    if (this.content?.live && this.list) {
+      this.list.scrollTop = this.list.scrollHeight; // ライブはいちばん新しい行へ
+      return;
+    }
     const el = this.lineEls[this.current];
     if (el) this.scrollTo(el);
   }

@@ -311,6 +311,53 @@ def check_spotify(browser, out: Path | None) -> None:
     page.close()
 
 
+def check_youtube_live(browser, out: Path | None) -> None:
+    panel = "yurudoku-captions"
+    shadow = "document.querySelector('yurudoku-captions').shadowRoot"
+    page = new_page(browser, 1280, 800)
+    open_reader(page, YOUTUBE_URL + "&live", settings={"theme": "light", "ruby": 0})
+    page.wait_for_function(f"() => {shadow}?.querySelector('.message')?.textContent.includes('待っています')", timeout=15000)
+    cc = page.evaluate("() => document.querySelector('.ytp-subtitles-button').getAttribute('aria-pressed')")
+    ok("[YouTube:ライブ] 字幕を待つ表示が出て、プレーヤーの字幕をオンにした") if cc == "true" else fail(f"[YouTube:ライブ] 字幕がオンにならない {cc}")
+    # 自動字幕のように、語が足されながら流れていく
+    steps = [
+        (5, ["今日は"], True), (5, ["今日はライブで"], True), (6, ["今日はライブで字幕の", "テストを"], ),
+        (8, ["テストをしています", "見てください"]), (9, []), (20, ["新しい話題です"]), (21, []),
+    ]
+    for t, lines, *hint in steps:
+        page.evaluate("([t, lines, hint]) => { document.querySelector('video').currentTime = t; window.__captions(lines, hint); }", [t, lines, bool(hint)])
+        page.wait_for_timeout(150)
+        if lines == ["テストをしています", "見てください"]:
+            interim = page.evaluate(f"() => {shadow}.querySelector('.now').textContent")
+    page.wait_for_timeout(300)
+    info = page.evaluate(f"""() => {{ const r = {shadow};
+      return {{ cues: [...r.querySelectorAll('.cue')].map(c => c.textContent.replace(/[ぁ-ん]+(?=)/g, '')).length,
+                texts: [...r.querySelectorAll('.cue')].map(c => [...c.childNodes].map(n => n.nodeName === 'RUBY' ? n.firstChild.textContent : n.nodeName === '#text' ? n.textContent : '').join('')),
+                paras: r.querySelectorAll('.para').length, times: [...r.querySelectorAll('.time')].map(b => b.textContent),
+                message: !!r.querySelector('.list > .message') }}; }}""")
+    want = ["今日はライブで字幕の", "テストをしています", "見てください", "新しい話題です"]
+    good = info["texts"] == want and not info["message"] and info["paras"] >= 1
+    ok(f"[YouTube:ライブ] 流れた字幕を {len(want)} 行・{info['paras']} 段落に書き足した（途中の表示「{interim}」）") if good else fail(f"[YouTube:ライブ] 書き足しがおかしい {info} interim={interim}")
+    page.wait_for_selector(f"{panel} >> rt", timeout=20000)
+    page.evaluate(AXE)
+    v = page.evaluate(
+        """async (tags) => (await axe.run({ include: [['yurudoku-captions']] }, { runOnly: { type: 'tag', values: tags } })).violations.map(v => v.id)""",
+        WCAG_TAGS,
+    )
+    ok("[axe:YouTube:ライブ] WCAG 違反なし") if not v else fail(f"[axe:YouTube:ライブ] {v}")
+    if out:
+        page.screenshot(path=str(out / "youtube-live.png"))
+    page.locator(f"{panel} >> .time").first.click()
+    t = page.evaluate("() => document.querySelector('video').currentTime")
+    ok(f"[YouTube:ライブ] 段落の時刻ボタンで、その字幕が出た位置（{t} 秒）へ戻る") if t == 5 else fail(f"[YouTube:ライブ] 時刻ボタンの位置が違う {t}")
+    page.locator(f"{panel} >> .time").first.focus()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    cc = page.evaluate("() => document.querySelector('.ytp-subtitles-button').getAttribute('aria-pressed')")
+    ok("[YouTube:ライブ] 閉じるとプレーヤーの字幕を元のオフに戻す") if cc == "false" else fail(f"[YouTube:ライブ] 字幕が戻らない {cc}")
+    page.close()
+
+
 def check_youtube_fullscreen(page, out: Path | None) -> None:
     state = """() => {
       const host = document.querySelector('yurudoku-captions');
@@ -510,6 +557,9 @@ def main() -> int:
 
         print("■ YouTube の字幕パネル")
         check_youtube(browser, out)
+
+        print("■ YouTube のライブ配信")
+        check_youtube_live(browser, out)
 
         print("■ Spotify の歌詞パネル")
         check_spotify(browser, out)

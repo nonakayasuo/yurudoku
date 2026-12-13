@@ -53,6 +53,12 @@ test("isYouTubeWatch", () => {
   expect(isYouTubeWatch({ hostname: "m.youtube.com", pathname: "/watch" })).toBe(true);
   expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/" })).toBe(false);
   expect(isYouTubeWatch({ hostname: "notyoutube.com", pathname: "/watch" })).toBe(false);
+  // ライブ配信の URL
+  expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/live/NxwUqBvgkyA" })).toBe(true);
+  expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/@ABCNews/live" })).toBe(true);
+  expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/weathernews/live" })).toBe(true);
+  expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/channel/UC123/live" })).toBe(true);
+  expect(isYouTubeWatch({ hostname: "www.youtube.com", pathname: "/@ABCNews/videos" })).toBe(false);
 });
 
 test("cuesFrom は理由つきで失敗を伝える", () => {

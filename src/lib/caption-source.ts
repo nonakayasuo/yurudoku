@@ -17,6 +17,10 @@ export interface SourceContent {
   empty?: string;
   /** いまの行を追いかけられない・位置を移動できないとき（同期されていない歌詞など）、その理由 */
   unsynced?: string;
+  /** ライブ配信など、行があとから増えていくとき。lines は空で始まり、append で届く */
+  live?: boolean;
+  /** live で、まだ行がないときに出す文 */
+  waiting?: string;
 }
 
 export interface SourceEvents {
@@ -26,6 +30,10 @@ export interface SourceEvents {
   reload(): void;
   /** パネルを出す場面ではなくなった */
   close(): void;
+  /** live：行が1つ確定した（newPara なら新しい段落にする） */
+  append(text: string, newPara: boolean): void;
+  /** live：いま画面に出ている、まだ確定していない字幕 */
+  interim(text: string): void;
 }
 
 export interface CaptionSource {
